@@ -64,38 +64,37 @@ sed -i '' 's/@State private var selected: Set<String> = .*$/@State private var s
 sed -i '' 's/@State private var sort = "推荐排序"/@State private var sort = ProcessInfo.processInfo.environment["SCREEN"] == "filtered" ? "最新上架" : "推荐排序"/' EnjoyBook/Views/LibraryView.swift
 sed -i '' 's/@State private var choosing = false/@State private var choosing = ProcessInfo.processInfo.environment["SCREEN"] == "selection"/' EnjoyBook/Views/LibraryView.swift
 sed -i '' 's/@State private var avatar = false/@State private var avatar = ProcessInfo.processInfo.environment["SCREEN"] == "avatar"/' EnjoyBook/Views/SettingsView.swift
-# Exercise disclosure separately from issuance, with no network or real codes.
+# The gallery uses synthetic invitation records and never sends a request.
 python3 - <<'ADMIN'
 from pathlib import Path
 p = Path("EnjoyBook/Views/SettingsView.swift")
 s = p.read_text()
-start = s.index('let result: Code = try await api.fetch("invite"')
-end = s.index('\n', start)
-s = s[:start] + """previewRequests += 1
-                try await Task.sleep(for: .milliseconds(100))
-                let result = Code(code: "DEMO-ONLY-1234-5678-ABCD")""" + s[end:]
-s = s.replace('    private func toggleInvitation()', """    @State private var previewRequests = 0
-    private func previewInvitations() async {
-        guard let screen = ProcessInfo.processInfo.environment["SCREEN"], screen.hasPrefix("admin") else { return }
-        try? await Task.sleep(for: .milliseconds(180))
-        guard !Task.isCancelled else { return }
-        if screen == "admin" { return }
-        toggleInvitation()
-        precondition(inviteExpanded && !working && previewRequests == 0)
-        if screen == "adminOpen" { return }
-        generateInvitation()
-        generateInvitation()
-        toggleInvitation()
-        precondition(!inviteExpanded && working)
-        try? await Task.sleep(for: .milliseconds(350))
-        precondition(!inviteExpanded && !working && !invite.isEmpty && previewRequests == 1)
-        let previous = invite
-        toggleInvitation()
-        precondition(inviteExpanded && invite == previous && previewRequests == 1)
+a = s.index("    private func request(_ path:")
+b = s.index("\n}\n\nstruct ReadingRankView",a)
+s = s[:a] + """    private func request(_ path: String = "invites", id: Int? = nil) async {
+        let screen = ProcessInfo.processInfo.environment["SCREEN"]
+        let start = 1766995200
+        records = ["active", "used", "revoked", "expired"].enumerated().map { i, status in
+            let created = start - 86400 * (i + (i == 3 ? 7 : 0))
+            return InviteRecord(id: 8-i, tail: i == 3 ? nil : "ABCD", created: created, expires: created+604800,
+                                status: status, changed: created+3600)
+        }
+        loaded = true
+        if screen == "adminCode" { codes[8] = "DEMO-ONLY-1234-5678-ABCD" }
+        if screen == "adminClosed" { expanded = false }
+        if screen == "adminRevoke" { pending = records[0] }
     }
-
-    private func toggleInvitation()""")
-s = s.replace('        .sheet(isPresented: $avatar)', '        .task { await previewInvitations() }\n        .sheet(isPresented: $avatar)', 1)
+""" + s[b:]
+s=s.replace("    private func metric(", """    @State private var showSampleInvites = false
+    private func metric(""",1)
+s=s.replace("        .sheet(isPresented: $avatar)", """        .navigationDestination(isPresented: $showSampleInvites) { InvitationManager(codes: $inviteCodes) }
+        .task {
+            if let page = ProcessInfo.processInfo.environment["SCREEN"], page.hasPrefix("admin"), page != "admin" {
+                try? await Task.sleep(for: .milliseconds(200))
+                showSampleInvites = true
+            }
+        }
+        .sheet(isPresented: $avatar)""",1)
 p.write_text(s)
 ADMIN
 sed -i '' 's/await load(request)/await sampleChapter()/;s/try await ChapterSource.fetch(index, book: book, api: api, initial: initial)/try await Self.sampleSource(index)/' EnjoyBook/Views/ReaderView.swift
@@ -439,7 +438,7 @@ ready="$container/Documents/ready"
 failures=0
 inkPages="readInk readInkNext readInkMenu readInkSettings readArt readInkArt"
 boundaryPages="readNightTheme readNightLive readDeepPatterns readDeepType readTurn readWarm readBack readNightNotes readDeepTOC readNightJump readDeepEditor readNightFailure"
-libraryPages="admin adminOpen adminCode selection shelf detail home homeMiddle homeLast launch rank rankFilled avatar library navigation filtered profile login register recent recentFilled search empty topics charts collection authors notes notesFilled connectionError syncError"
+libraryPages="admin adminOpen adminCode adminClosed adminRevoke selection shelf detail home homeMiddle homeLast launch rank rankFilled avatar library navigation filtered profile login register recent recentFilled search empty topics charts collection authors notes notesFilled connectionError syncError"
 readerPages="read read2 readMenu readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
 case "${GALLERY_SUITE:-all}" in
     library) pages="$libraryPages" ;;

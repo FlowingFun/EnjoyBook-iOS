@@ -4,22 +4,13 @@ import PhotosUI
 struct SettingsView: View {
     @Environment(AccountStore.self) private var store
     @State private var avatar = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var inviteExpanded = false
-    @State private var invite = ""
+    @State private var inviteCodes: [Int: String] = [:]
     @State private var status = ""
     @State private var update: AvailableUpdate?
-    @State private var working = false
     @State private var checking = false
-    @State private var copied = false
-    @State private var inviteError = ""
     @State private var confirmLogout = false
 
     var body: some View {
-        ScrollViewReader { proxy in profile(proxy) }
-    }
-
-    private func profile(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
             if let user = store.account {
                 VStack(spacing: 16) {
@@ -48,127 +39,32 @@ struct SettingsView: View {
                         NavigationLink { RecentReadingView() } label: { row("history", "最近阅读") }
                         NavigationLink { NotesView() } label: { row("notebook-pen", "读书笔记") }
                         updates
-                        if user.role == "admin" { invitations(proxy) }
+                        if user.role == "admin" {
+                            NavigationLink { InvitationManager(codes: $inviteCodes) } label: { row("ticket", "邀请码") }
+                        }
                     }.padding(.vertical, 12).liquid(RoundedRectangle(cornerRadius: 18))
                     Button {
                         confirmLogout = true
                     } label: {
                         HStack { Glyph("log-out", 17); Text("退出登录") }.font(.system(size: 15)).foregroundStyle(Glacier.detail)
                             .frame(height: 44)
-                    }.disabled(store.busy || store.saving || working || checking)
+                    }.disabled(store.busy || store.saving || checking)
                     .confirmationDialog("退出当前账号？", isPresented: $confirmLogout, titleVisibility: .visible) {
                         Button("退出登录", role: .destructive) { Task { await store.logout() } }
                         Button("取消", role: .cancel) {}
                     }
-                    // The floating dock overlays the bottom of the scroll viewport.
-                    .padding(.bottom, inviteExpanded ? 80 : 0)
-                    .id("invitationEnd")
                 }
                 .buttonStyle(.plain).padding(18).frame(maxWidth: 720)
             }
         }
         .sheet(isPresented: $avatar) { AvatarPanel().scrollIndicators(.hidden).preferredColorScheme(.light) }
         .onChange(of: store.account?.uid) {
-            resetInvitation()
+            inviteCodes.removeAll()
             update = nil
             status = ""
         }
         .onChange(of: store.account?.role) {
-            if store.account?.role != "admin" { resetInvitation() }
-        }
-    }
-
-    private func resetInvitation() {
-        inviteExpanded = false
-        invite = ""
-        inviteError = ""
-        copied = false
-    }
-
-    private func toggleInvitation() {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-            inviteExpanded.toggle()
-        }
-    }
-
-    @ViewBuilder private func invitations(_ proxy: ScrollViewProxy) -> some View {
-        Button(action: toggleInvitation) {
-            row("ticket", "邀请码", expanded: inviteExpanded)
-        }
-        .accessibilityValue(inviteExpanded ? "已展开" : "已收起")
-        .accessibilityHint(inviteExpanded ? "收起邀请码面板" : "展开后可生成邀请码")
-        if inviteExpanded {
-            VStack(spacing: 10) {
-                if !invite.isEmpty {
-                    Text(invite).font(.system(size: 15, weight: .medium, design: .monospaced))
-                        .lineLimit(1).minimumScaleFactor(0.7).textSelection(.enabled)
-                        .foregroundStyle(Glacier.ink).privacySensitive()
-                }
-                Text("有效期 7 天，仅可使用一次。").font(.footnote).foregroundStyle(Glacier.detail)
-                if !inviteError.isEmpty {
-                    Text(inviteError).font(.footnote).foregroundStyle(Glacier.error)
-                }
-                HStack(spacing: 10) {
-                    if !invite.isEmpty {
-                        Button {
-                            UIPasteboard.general.string = invite
-                            copied = true
-                        } label: {
-                            HStack(spacing: 6) {
-                                Glyph(copied ? "check" : "copy", 16)
-                                Text(copied ? "已复制" : "复制邀请码")
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 44).icePill(true).contentShape(Capsule())
-                        }
-                        .task(id: copied) {
-                            guard copied else { return }
-                            try? await Task.sleep(for: .seconds(2))
-                            if !Task.isCancelled { copied = false }
-                        }
-                        .onDisappear { copied = false }
-                    }
-                    Button(action: generateInvitation) {
-                        HStack(spacing: 6) {
-                            if working { ProgressView().controlSize(.small) }
-                            Text(working ? "生成中…" : (invite.isEmpty ? "生成邀请码" : "再生成一个"))
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44).icePill(invite.isEmpty).contentShape(Capsule())
-                    }.disabled(working)
-                }
-                .font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .padding(14).frame(maxWidth: .infinity)
-            .background(Glacier.ice.opacity(0.36), in: RoundedRectangle(cornerRadius: 16))
-            .padding(.horizontal, 16).padding(.bottom, 6)
-            .transition(.opacity)
-            .task(id: [invite, inviteError]) {
-                // Wait for the panel layout before revealing controls near the bottom of a small screen.
-                if !reduceMotion { try? await Task.sleep(for: .milliseconds(200)) }
-                guard !Task.isCancelled, inviteExpanded else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-                    proxy.scrollTo("invitationEnd", anchor: .bottom)
-                }
-            }
-        }
-    }
-
-    private func generateInvitation() {
-        guard inviteExpanded, !working, let user = store.account, user.role == "admin",
-              let api = store.client else { return }
-        working = true
-        inviteError = ""
-        Task {
-            defer { working = false }
-            do {
-                struct Code: Decodable { let code: String }
-                let result: Code = try await api.fetch("invite", method: "POST", body: Data("{}".utf8))
-                guard store.account?.uid == user.uid, store.account?.role == "admin" else { return }
-                invite = result.code
-                copied = false
-            } catch {
-                guard store.account?.uid == user.uid, store.account?.role == "admin" else { return }
-                inviteError = error.localizedDescription
-            }
+            if store.account?.role != "admin" { inviteCodes.removeAll() }
         }
     }
 
@@ -192,14 +88,13 @@ struct SettingsView: View {
         if !status.isEmpty { Text(status).font(.footnote).foregroundStyle(Glacier.detail).padding(.bottom, 10) }
     }
 
-    private func row(_ icon: String, _ name: String, detail: String? = nil, expanded: Bool = false) -> some View {
+    private func row(_ icon: String, _ name: String, detail: String? = nil) -> some View {
         HStack(spacing: 13) {
             Glyph(icon, 18)
             Text(name).font(.system(size: 15)).foregroundStyle(Glacier.ink)
             Spacer()
             if let detail { Text(detail).font(.footnote.monospacedDigit()).foregroundStyle(Glacier.detail) }
-            Glyph("chevron-right", 17).foregroundStyle(expanded ? Glacier.action : Glacier.muted)
-                .rotationEffect(.degrees(expanded ? 90 : 0))
+            Glyph("chevron-right", 17).foregroundStyle(Glacier.muted)
         }.padding(.horizontal, 22).frame(height: 52).contentShape(Rectangle())
     }
 
@@ -208,6 +103,239 @@ struct SettingsView: View {
             Text(String(count)).font(.system(size: 23, weight: .bold))
             Text(title).font(.system(size: 13)).foregroundStyle(Glacier.muted)
         }.frame(maxWidth: .infinity)
+    }
+}
+
+private struct InviteRecord: Decodable, Identifiable {
+    let id: Int
+    let tail: String?
+    let created, expires: Int
+    let status: String
+    let changed: Int?
+
+    var label: String {
+        switch status {
+        case "active": "可使用"
+        case "used": "已使用"
+        case "expired": "已过期"
+        case "revoked": "已撤销"
+        default: "未知状态"
+        }
+    }
+
+    var tint: Color {
+        switch status {
+        case "active": Glacier.action
+        case "used": Color(rgb: 0x216849)
+        case "revoked": Glacier.error
+        default: Glacier.detail
+        }
+    }
+
+    func date(_ seconds: Int) -> String {
+        Date(timeIntervalSince1970: TimeInterval(seconds))
+            .formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute())
+    }
+
+    var timeline: String {
+        switch status {
+        case "used": changed.map { date($0) + " 使用" } ?? "已使用"
+        case "revoked": changed.map { date($0) + " 撤销" } ?? "已撤销"
+        default: date(expires) + " 到期"
+        }
+    }
+}
+
+private struct InviteResponse: Decodable {
+    let items: [InviteRecord]
+    let id: Int?
+    let code: String?
+}
+
+private struct InvitationManager: View {
+    @Environment(AccountStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Binding var codes: [Int: String]
+    @State private var expanded = true
+    @State private var records: [InviteRecord] = []
+    @State private var pending: InviteRecord?
+    @State private var busy = false
+    @State private var generating = false
+    @State private var loaded = false
+    @State private var issue = ""
+    @State private var copied: Int?
+    @State private var filter = "全部"
+    private let filters = ["全部", "可使用", "已使用", "已过期", "已撤销"]
+
+    private var visible: [InviteRecord] {
+        filter == "全部" ? records : records.filter { $0.label == filter }
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                composer
+                HStack {
+                    Text("邀请记录").font(.headline)
+                    Text("\(visible.count)").font(.subheadline.monospacedDigit()).foregroundStyle(Glacier.muted)
+                    Spacer()
+                    Menu {
+                        Picker("状态", selection: $filter) {
+                            ForEach(filters, id: \.self) { Text($0).tag($0) }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(filter == "全部" ? "全部状态" : filter)
+                            Glyph("chevron-down", 14)
+                        }.font(.subheadline).foregroundStyle(Glacier.action)
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                }.padding(.bottom, -6)
+                if !issue.isEmpty {
+                    HStack {
+                        Text(issue).font(.footnote).foregroundStyle(Glacier.error)
+                        Spacer()
+                        Button("刷新") { Task { await request() } }.frame(minHeight: 44).disabled(busy)
+                    }
+                }
+                if !loaded && busy {
+                    ProgressView().frame(maxWidth: .infinity).padding()
+                } else if loaded && visible.isEmpty {
+                    Text(records.isEmpty ? "还没有生成过邀请码" : "没有符合条件的记录")
+                        .foregroundStyle(Glacier.muted).frame(maxWidth: .infinity).padding(.vertical, 36)
+                }
+                ForEach(visible) { item in record(item) }
+            }
+            .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 96).frame(maxWidth: 720)
+        }
+        .foregroundStyle(Glacier.ink)
+        .background(Glacier.background.ignoresSafeArea())
+        .navigationTitle("邀请码").navigationBarTitleDisplayMode(.inline)
+        .task { await request() }
+        .refreshable { await request() }
+        .onChange(of: scenePhase) { if scenePhase == .active { Task { await request() } } }
+        .task(id: copied) {
+            guard copied != nil else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { copied = nil }
+        }
+        .alert("撤销邀请码 #\(pending?.id ?? 0)？", isPresented: Binding(
+            get: { pending != nil }, set: { if !$0 { pending = nil } }
+        ), presenting: pending) { item in
+            Button("撤销", role: .destructive) { Task { await request("invite-revoke", id: item.id) } }
+            Button("取消", role: .cancel) {}
+        } message: { _ in Text("撤销后，这个邀请码将无法用于注册。") }
+    }
+
+    private var composer: some View {
+        VStack(spacing: 0) {
+            Button {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { expanded.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    Glyph("ticket", 19).foregroundStyle(Glacier.action)
+                    Text("邀请新读者").font(.headline)
+                    Spacer()
+                    Glyph("chevron-right", 16).rotationEffect(.degrees(expanded ? 90 : 0))
+                        .foregroundStyle(Glacier.action)
+                }.frame(minHeight: 52).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityValue(expanded ? "已展开" : "已收起")
+            if expanded {
+                Text("7 天内有效，仅可使用一次。请及时复制完整邀请码。")
+                    .font(.footnote).foregroundStyle(Glacier.detail).frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    Task { await request("invite") }
+                } label: {
+                    HStack(spacing: 8) {
+                        if generating { ProgressView().controlSize(.small) }
+                        Text(generating ? "生成中…" : "生成邀请码")
+                    }
+                    .font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 46)
+                    .icePill(true).contentShape(Capsule())
+                }.buttonStyle(.plain).disabled(busy || !loaded).padding(.top, 14).padding(.bottom, 12)
+            }
+        }.padding(.horizontal, 16).padding(.vertical, 4)
+            .liquid(RoundedRectangle(cornerRadius: 20))
+    }
+
+    private func record(_ item: InviteRecord) -> some View {
+        let code = codes[item.id]
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text("邀请码 #\(item.id)").font(.system(size: 15, weight: .semibold))
+                if let tail = item.tail, code == nil {
+                    Text("•••• " + tail).font(.footnote.monospaced()).foregroundStyle(Glacier.detail)
+                }
+                Spacer(minLength: 2)
+                Text(item.label).font(.caption.bold()).foregroundStyle(item.tint)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(item.tint.opacity(0.09), in: Capsule())
+            }
+            if let code, item.status == "active" {
+                Text(code).font(.system(size: 16, weight: .medium, design: .monospaced))
+                    .lineLimit(1).minimumScaleFactor(0.68).textSelection(.enabled).privacySensitive()
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.date(item.created) + " 生成")
+                Text(item.timeline)
+            }.font(.footnote.monospacedDigit()).foregroundStyle(Glacier.detail)
+            if item.status == "active" {
+                HStack(spacing: 14) {
+                    if let code {
+                        Button {
+                            UIPasteboard.general.string = code
+                            copied = item.id
+                        } label: {
+                            HStack(spacing: 5) {
+                                Glyph(copied == item.id ? "check" : "copy", 16)
+                                Text(copied == item.id ? "已复制" : "复制邀请码")
+                            }.padding(.horizontal, 15).frame(minHeight: 44).icePill(true).contentShape(Capsule())
+                        }
+                    }
+                    Spacer()
+                    Button { pending = item } label: {
+                        Text("撤销").frame(minWidth: 52, minHeight: 44).foregroundStyle(Glacier.error)
+                            .contentShape(Rectangle())
+                    }.disabled(busy)
+                }.buttonStyle(.plain).font(.system(size: 14, weight: .semibold))
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
+        .background(.white.opacity(0.84), in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func request(_ path: String = "invites", id: Int? = nil) async {
+        guard !busy, let user = store.account, user.role == "admin", let api = store.client else { return }
+        busy = true
+        generating = path == "invite"
+        issue = ""
+        defer { busy = false; generating = false }
+        do {
+            let data = try JSONEncoder().encode(id.map { ["id": $0] } ?? [:])
+            let result: InviteResponse = try await api.fetch(path, method: path == "invites" ? "GET" : "POST",
+                                                             body: path == "invites" ? nil : data)
+            guard store.account?.uid == user.uid, store.account?.role == "admin" else { return }
+            records = result.items
+            loaded = true
+            let active = Set(records.filter { $0.status == "active" }.map(\.id))
+            codes = codes.filter { active.contains($0.key) }
+            if let code = result.code, let key = result.id {
+                codes[key] = code
+                copied = nil
+                filter = "全部"
+            }
+            if id != nil { filter = "全部" }
+        } catch {
+            if Task.isCancelled { return }
+            if case ServiceError.http(409) = error, path == "invite-revoke" {
+                busy = false
+                await request()
+                if issue.isEmpty { issue = "邀请码状态已变化，列表已更新。" }
+            } else {
+                issue = error.localizedDescription
+            }
+        }
     }
 }
 
