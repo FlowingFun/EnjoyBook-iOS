@@ -11,10 +11,22 @@ struct SettingsView: View {
         List {
             if let user = store.account {
                 Section {
-                    Label(user.name, systemImage: "person.crop.circle").font(.title2.bold())
-                    LabeledContent("累计阅读", value: "\(store.state.time / 60) 分钟")
-                    LabeledContent("读过", value: "\(store.recent.count) 本")
-                    LabeledContent("笔记和书签", value: "\(store.state.notes.count) 条")
+                    HStack {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(user.name).font(.title2.bold()).foregroundStyle(Glacier.title)
+                            Text(user.role == "admin" ? "管理员" : "读者").font(.subheadline).foregroundStyle(Glacier.detail)
+                        }
+                        Spacer()
+                        Glyph("user-round", 32).frame(width: 64, height: 64).icePill(true)
+                    }
+                    HStack {
+                        Button { store.shelfRecent = true; store.select(2) } label: { metric("阅读分钟", store.state.time / 60) }
+                        Button { store.shelfRecent = false; store.select(2) } label: { metric("书架藏书", store.state.shelf.count) }
+                        NavigationLink { NotesView() } label: { metric("笔记与书签", store.state.notes.count) }
+                    }.buttonStyle(.plain)
+                }
+                Section {
+                    NavigationLink { NotesView() } label: { Label("读书笔记", image: "eb-notebook-pen") }
                 }
                 Section("阅读进度") {
                     ForEach(store.recent.sorted { progress($0) > progress($1) }.prefix(10)) { book in
@@ -48,7 +60,7 @@ struct SettingsView: View {
                     invite = ""
                     Task { await store.logout() }
                 }.disabled(store.busy || store.saving)
-            } else { Button("登录或设置服务地址") { store.login = true } }
+            } else { Button("登录海盐阅读") { store.login = true } }
             Section("海盐阅读") {
                 LabeledContent("版本", value: AppUpdateChecker.currentVersion)
                 Button("检查更新") {
@@ -64,8 +76,16 @@ struct SettingsView: View {
                 if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
             }
         }
+        .scrollContentBackground(.hidden)
         .navigationTitle("我")
         .onChange(of: store.account?.uid) { invite = "" }
+    }
+
+    private func metric(_ name: String, _ value: Int) -> some View {
+        VStack(spacing: 5) {
+            Text(String(value)).font(.title3.bold()).foregroundStyle(Glacier.title)
+            Text(name).font(.caption).foregroundStyle(Glacier.detail)
+        }.frame(maxWidth: .infinity)
     }
 
     private func progress(_ book: Book) -> Int { store.state.pos[book.i]?.pct ?? 0 }

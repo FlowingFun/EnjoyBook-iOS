@@ -2,35 +2,37 @@ import SwiftUI
 
 struct MainTabView: View {
     @Environment(AccountStore.self) private var store
+    private let items = [("book-open", "阅读"), ("layout-grid", "书库"), ("library", "书架"), ("user-round", "我")]
 
     var body: some View {
         @Bindable var model = store
-        TabView {
-            NavigationStack { HomeView() }
-                .tabItem { Label("首页", systemImage: "house") }
-            NavigationStack { LibraryView() }
-                .tabItem { Label("书库", systemImage: "books.vertical") }
-            NavigationStack { ShelfView() }
-                .tabItem { Label("书架", systemImage: "bookmark") }
-            NavigationStack { NotesView() }
-                .tabItem { Label("笔记", systemImage: "note.text") }
-            NavigationStack { SettingsView() }
-                .tabItem { Label("我", systemImage: "person") }
+        NavigationStack {
+            Group {
+                switch store.tab {
+                case 1: LibraryView()
+                case 2: ShelfView()
+                case 3: SettingsView()
+                default: HomeView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .foregroundStyle(Glacier.ink)
+            .background(Glacier.background.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) { dock }
         }
         .overlay {
             if store.catalog.books.isEmpty && !store.login {
-                if store.busy { ProgressView("正在打开书库…") }
+                if store.busy { ProgressView("正在打开书库…").frame(maxWidth: .infinity, maxHeight: .infinity).background(Glacier.background) }
                 else {
                     ContentUnavailableView {
-                        Label("连接书库", systemImage: "books.vertical")
+                        Label("连接书库", image: "eb-library")
                     } description: {
-                        Text(store.message ?? "设置服务地址后即可浏览书目")
+                        Text(store.message ?? "正在连接海盐阅读…")
                     } actions: {
-                        Button("设置服务地址") { store.login = true }
-                        if !store.address.isEmpty {
-                            Button("重试") { Task { await store.connect() } }
-                        }
-                    }.background(.background)
+                        if !store.usesBundledService { Button("设置服务地址") { store.login = true } }
+                        if !store.address.isEmpty { Button("重试") { Task { await store.connect() } } }
+                    }.background(Glacier.background)
                 }
             }
         }
@@ -44,17 +46,28 @@ struct MainTabView: View {
             if let client = store.client { ReaderView(reading: reading, api: client) }
         }
     }
-}
 
-struct SignInPrompt: View {
-    @Environment(AccountStore.self) private var store
-    var body: some View {
-        ContentUnavailableView {
-            Label("登录海盐阅读", systemImage: "person.crop.circle")
-        } description: {
-            Text("在不同设备间接着读，同步书架、书签与笔记。")
-        } actions: {
-            Button("登录或注册") { store.login = true }.buttonStyle(.borderedProminent)
+    private var dock: some View {
+        HStack(spacing: 0) {
+            ForEach(items.indices, id: \.self) { i in
+                let active = store.tab == i
+                Button { store.select(i) } label: {
+                    VStack(spacing: 2) {
+                        Glyph(items[i].0 + (active ? "-selected" : ""), 22)
+                        Text(items[i].1).font(.system(size: 11, weight: active ? .medium : .regular))
+                    }
+                    .foregroundStyle(active ? Glacier.action : Glacier.nav)
+                    .frame(maxWidth: .infinity).frame(height: 54)
+                    .background { if active { Capsule().fill(Glacier.ice).overlay(Capsule().strokeBorder(.white.opacity(0.86))) } }
+                    .contentShape(Capsule())
+                }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+            }
         }
+        .padding(4).frame(maxWidth: 480)
+        .background(.thinMaterial, in: Capsule())
+        .background(Glacier.ice.opacity(0.72), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.9)))
+        .shadow(color: Color(rgb: 0x28527B).opacity(0.13), radius: 10, y: 5)
+        .padding(.horizontal, 16).padding(.bottom, 6)
     }
 }

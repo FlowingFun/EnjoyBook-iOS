@@ -8,6 +8,7 @@ struct Catalog: Decodable {
 struct CollectionInfo: Decodable, Identifiable {
     struct Entry: Decodable { let i: String }
     let slug, title: String
+    let kind, subtitle: String?
     let items: [Entry]
     var id: String { slug }
 }
@@ -16,7 +17,7 @@ struct Book: Decodable, Identifiable, Hashable {
     let i, t: String
     let a, cat, sub, summary, edition, lang: String?
     let tags: [String]?
-    let rank, pages, added, revision, previousPages: Int?
+    let rank, pages, added, n, revision, previousPages: Int?
     var id: String { i }
     var cover: String { "covers18/" + (rank.map { "r\($0)" } ?? "b\(i)") + ".jpg" }
     var isAlbum: Bool { (pages ?? 0) > 0 }

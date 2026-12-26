@@ -1,0 +1,25 @@
+name: iOS gallery
+on:
+  push:
+    branches: [codex/ios-glacier]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Render simulator screenshots
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          bash scripts/simulator.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: screenshots
+          path: build/simulator/screens
+          retention-days: 3

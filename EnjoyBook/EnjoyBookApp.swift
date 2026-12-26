@@ -11,6 +11,8 @@ struct EnjoyBookApp: App {
         WindowGroup {
             MainTabView()
                 .environment(store)
+                .tint(Glacier.action)
+                .preferredColorScheme(.light)
                 .overlay {
                     if starting {
                         LaunchView().ignoresSafeArea()
@@ -22,7 +24,11 @@ struct EnjoyBookApp: App {
                     }
                 }
                 .task {
-                    await store.connect()
+                    let start = ContinuousClock.now
+                    if !store.address.isEmpty { await store.connect() }
+                    do { try await Task.sleep(until: start.advanced(by: .seconds(1)), clock: .continuous) }
+                    catch { return }
+                    if store.address.isEmpty { store.login = true }
                     starting = false
                 }
                 .onChange(of: phase) { old, new in

@@ -1,63 +1,107 @@
 import SwiftUI
 
+extension AccountStore {
+    var searchResults: [Book] {
+        guard !query.isEmpty else { return catalog.books }
+        return catalog.books.filter { book in
+            let fields = [book.t, book.a, book.sub, book.edition].compactMap { $0 } + (book.tags ?? [])
+            return fields.joined(separator: " ").localizedCaseInsensitiveContains(query)
+        }
+    }
+}
+
 struct LibraryView: View {
     @Environment(AccountStore.self) private var store
-    @State private var query = ""
-    @State private var category = ""
-    @State private var ranked = false
+    @State private var category = "全部"
+    @State private var sort = "推荐排序"
+    @State private var scope = "全部"
+    private let categories = ["全部","中国文学","外国文学","人文社科","科幻悬疑","古典与艺术"]
 
     private var matches: [Book] {
-        let filtered = store.catalog.books.filter { book in
-            let fields = [book.t, book.a, book.sub, book.edition].compactMap { $0 } + (book.tags ?? [])
-            return (category.isEmpty || book.cat == category) &&
-                (query.isEmpty || fields.joined(separator: " ").localizedCaseInsensitiveContains(query))
+        let filtered = store.searchResults.filter { book in
+            guard category == "全部" || book.cat == category else { return false }
+            switch scope {
+            case "绘本": return book.isAlbum || book.sub == "漫画绘本"
+            case "轻读": return !book.isAlbum && (1...85000).contains(book.n ?? 0)
+            case "TOP 100": return book.rank != nil
+            case "外文": return (book.lang ?? "zh") != "zh"
+            default: return true
+            }
         }
-        return ranked ? filtered.filter { $0.rank != nil }.sorted { ($0.rank ?? 0) < ($1.rank ?? 0) } : filtered
+        return filtered.sorted { a, b in
+            if sort == "篇幅最短" { return (a.n ?? Int.max) < (b.n ?? Int.max) }
+            if sort == "推荐排序" {
+                let foreign = (a.lang ?? "zh") != "zh"
+                if foreign != ((b.lang ?? "zh") != "zh") { return !foreign }
+                if a.rank != b.rank { return (a.rank ?? Int.max) < (b.rank ?? Int.max) }
+            }
+            return (a.added ?? 0) > (b.added ?? 0)
+        }
     }
-
     var body: some View {
         let books = matches
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                ScrollView(.horizontal, showsIndicators: false) {
+        VStack(spacing: 6) {
+            SearchHeader()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
                     HStack {
-                        ForEach([""] + Set(store.catalog.books.compactMap(\.cat)).sorted(), id: \.self) { item in
-                            Button(item.isEmpty ? "全部" : item) { category = item }
-                                .font(.subheadline.bold()).buttonStyle(.bordered).buttonBorderShape(.capsule)
-                                .tint(category == item ? Color.accentColor : .secondary)
-                                .accessibilityAddTraits(category == item ? .isSelected : [])
+                        Text("书库").font(.system(size: 19, weight: .bold)).foregroundStyle(Glacier.ink)
+                        Spacer()
+                        NavigationLink("榜单") { CollectionList(kind: "chart") }
+                        NavigationLink("作者") { AuthorsView() }
+                    }.font(.system(size: 14)).foregroundStyle(Glacier.detail)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(categories, id: \.self) { item in
+                                Chip(text: item, selected: item == category) { category = item }
+                            }
                         }
-                    }
-                }
-                if books.isEmpty { ContentUnavailableView.search(text: query) }
-                BookGrid(books: books)
-            }.padding()
-        }.navigationTitle("书库")
-        .searchable(text: $query, prompt: "搜索书名、作者或标签")
-        .toolbar { Toggle("TOP 100", isOn: $ranked).toggleStyle(.button) }
+                    }.scrollClipDisabled()
+                    HStack {
+                        Text("共 \(books.count) 部").foregroundStyle(Glacier.detail)
+                        Spacer()
+                        Menu {
+                            Picker("筛选", selection: $scope) {
+                                ForEach(["全部","TOP 100","绘本","外文","轻读"], id: \.self) { Text($0) }
+                            }
+                        } label: {
+                            HStack(spacing: 5) { Glyph("sliders-horizontal", 14); Text(scope == "全部" ? "筛选" : scope) }
+                                .padding(.horizontal, 12).frame(height: 34).icePill(scope != "全部")
+                        }
+                        Menu {
+                            Picker("排序", selection: $sort) {
+                                ForEach(["推荐排序","最新上架","篇幅最短"], id: \.self) { Text($0) }
+                            }
+                        } label: {
+                            HStack(spacing: 5) { Text(sort == "推荐排序" ? "排序" : sort); Glyph("chevron-down", 14) }
+                                .padding(.horizontal, 12).frame(height: 34).icePill(sort != "推荐排序")
+                        }
+                    }.font(.system(size: 13))
+                    if books.isEmpty { ContentUnavailableView("没有匹配的图书", image: "eb-search") }
+                    BookGrid(books: books, showCategory: true)
+                }.padding(.bottom, 20)
+            }.scrollDismissesKeyboard(.immediately)
+        }.padding(.horizontal, 18)
     }
 }
 
 struct ShelfView: View {
     @Environment(AccountStore.self) private var store
-    @State private var recent = false
     var body: some View {
-        Group {
-            if store.account == nil { SignInPrompt() }
-            else {
-                let books = recent ? store.recent : store.state.shelf.compactMap { store.book($0) }
-                ScrollView {
-                    Picker("查看", selection: $recent) {
-                        Text("我的收藏").tag(false)
-                        Text("最近阅读").tag(true)
-                    }.pickerStyle(.segmented).padding()
-                    if books.isEmpty {
-                        ContentUnavailableView(recent ? "暂无阅读记录" : "书架还是空的", systemImage: "books.vertical")
-                    }
-                    BookGrid(books: books).padding(.horizontal)
-                }
+        let books = store.shelfRecent ? store.recent : store.state.shelf.compactMap { store.book($0) }
+        ScrollView {
+            HStack {
+                Chip(text: "我的书架  \(store.state.shelf.count)", selected: !store.shelfRecent) { store.shelfRecent = false }
+                Chip(text: "最近阅读  \(store.recent.count)", selected: store.shelfRecent) { store.shelfRecent = true }
+                Spacer()
+            }.padding(.vertical, 16)
+            if books.isEmpty {
+                ContentUnavailableView {
+                    Label(store.shelfRecent ? "暂无阅读记录" : "书架还是空的", image: "eb-book-open")
+                } actions: { Button("逛逛书库") { store.select(1) }.padding(12).icePill(true) }
             }
-        }.navigationTitle("书架")
+            BookGrid(books: books)
+        }.padding(.horizontal, 18)
     }
 }
 
@@ -66,8 +110,7 @@ struct NotesView: View {
     @State private var query = ""
     var body: some View {
         Group {
-            if store.account == nil { SignInPrompt() }
-            else if store.state.notes.isEmpty { ContentUnavailableView("还没有笔记与书签", systemImage: "note.text") }
+            if store.state.notes.isEmpty { ContentUnavailableView("还没有笔记与书签", image: "eb-notebook-pen") }
             else {
                 List {
                     ForEach(store.state.notes, id: \.self) { mark in
@@ -79,10 +122,10 @@ struct NotesView: View {
                                 if let book { store.open(book, at: mark) }
                             } label: {
                                 VStack(alignment: .leading, spacing: 8) {
-                                    Label(title, systemImage: mark.pin == true ? "bookmark.fill" : "quote.opening").font(.headline)
-                                    Text(mark.heading ?? "").font(.caption).foregroundStyle(.secondary)
+                                    Label(title, image: mark.pin == true ? "eb-bookmark" : "eb-quote").font(.headline)
+                                    Text(mark.heading ?? "").font(.caption).foregroundStyle(Glacier.detail)
                                     if let quote = mark.quote, !quote.isEmpty {
-                                        Text(quote).foregroundStyle(.secondary).lineLimit(5)
+                                        Text(quote).foregroundStyle(Glacier.detail).lineLimit(5)
                                     }
                                     Text(mark.text ?? "").foregroundStyle(.primary)
                                 }.padding(.vertical, 6)
@@ -94,8 +137,8 @@ struct NotesView: View {
                             }
                         }
                     }
-                }.searchable(text: $query, prompt: "搜索书名、笔记或摘录")
+                }.scrollContentBackground(.hidden).background(Glacier.background.ignoresSafeArea()).searchable(text: $query, prompt: "搜索书名、笔记或摘录")
             }
-        }.navigationTitle("笔记")
+        }.navigationTitle("读书笔记").navigationBarTitleDisplayMode(.inline)
     }
 }

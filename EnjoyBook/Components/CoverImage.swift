@@ -22,17 +22,27 @@ struct CoverImage: View {
 
 struct BookGrid: View {
     @Environment(AccountStore.self) private var store
+    @Environment(\.horizontalSizeClass) private var width
     let books: [Book]
+    var compact = false
+    var showCategory = false
+    private var columns: [GridItem] {
+        if width == .regular { return [GridItem(.adaptive(minimum: 108, maximum: 150), spacing: 16, alignment: .top)] }
+        return Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: compact ? 4 : 3)
+    }
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 98, maximum: 156), spacing: 18, alignment: .top)], spacing: 24) {
+        LazyVGrid(columns: columns, spacing: 24) {
             ForEach(books) { book in
                 NavigationLink {
                     BookDetail(book: book)
                 } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         CoverImage(book: book).padding(.bottom, 4)
-                        Text(book.t).font(.subheadline.weight(.semibold)).lineLimit(2)
-                        Text(book.a ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(book.t).font(.system(size: 14, weight: .semibold)).lineLimit(1).foregroundStyle(Glacier.ink)
+                        Text(book.a ?? "").font(.caption).foregroundStyle(Glacier.muted).lineLimit(1)
+                        if showCategory, let sub = book.sub {
+                            Text(sub).font(.caption).foregroundStyle(Color(rgb: 0x869BB7)).lineLimit(1)
+                        }
                         if let pct = store.state.pos[book.i]?.pct {
                             ProgressView(value: Double(pct), total: 100)
                         }
@@ -52,7 +62,7 @@ struct ShelfButton: View {
     let book: Book
     var body: some View {
         let onShelf = store.state.shelf.contains(book.i)
-        Button(onShelf ? "移出书架" : "加入书架", systemImage: onShelf ? "bookmark.fill" : "bookmark") {
+        Button(onShelf ? "移出书架" : "加入书架", image: onShelf ? "eb-library" : "eb-book-plus") {
             store.toggle(book)
         }
     }
@@ -66,12 +76,12 @@ struct BookDetail: View {
             VStack(spacing: 16) {
                 CoverImage(book: book).frame(width: 148).padding(.vertical)
                 Text(book.t).font(.title2.bold()).multilineTextAlignment(.center)
-                Text([book.a, book.edition].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
+                Text([book.a, book.edition].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(Glacier.detail)
                 HStack {
                     Button(store.state.pos[book.i] == nil ? "开始阅读" : "继续阅读") {
                         store.open(book)
-                    }.buttonStyle(.borderedProminent)
-                    ShelfButton(book: book).buttonStyle(.bordered)
+                    }.padding(.horizontal, 20).padding(.vertical, 12).icePill(true)
+                    ShelfButton(book: book).padding(.horizontal, 14).padding(.vertical, 12).icePill(false)
                 }.controlSize(.large)
                 if let summary = book.summary { Text(summary).lineSpacing(7).padding(.vertical) }
                 if let author = book.a {

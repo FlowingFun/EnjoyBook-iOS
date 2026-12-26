@@ -9,8 +9,20 @@ struct Reading: Identifiable {
 
 @MainActor @Observable
 final class AccountStore {
-    var address = UserDefaults.standard.string(forKey: "server") ??
-        (Bundle.main.object(forInfoDictionaryKey: "EnjoyBookAPIBaseURL") as? String ?? "")
+    static let bundledAddress = (Bundle.main.object(forInfoDictionaryKey: "EnjoyBookAPIBaseURL") as? String ?? "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    var usesBundledService: Bool { !Self.bundledAddress.isEmpty }
+    var address = AccountStore.bundledAddress.isEmpty
+        ? UserDefaults.standard.string(forKey: "server") ?? "" : AccountStore.bundledAddress
+    var tab = 0
+    var query = ""
+    var shelfRecent = false
+
+    func select(_ index: Int) {
+        if index >= 2 && account == nil { login = true; return }
+        query = ""
+        tab = index
+    }
     private(set) var client: APIClient?
     private(set) var account: Account?
     private(set) var state = ReaderState()
@@ -54,7 +66,7 @@ final class AccountStore {
             if changed { reading = nil }
             client = api
             address = api.site.absoluteString
-            UserDefaults.standard.set(address, forKey: "server")
+            if !usesBundledService { UserDefaults.standard.set(address, forKey: "server") }
             catalog = library
             account = user
             state = user?.state ?? ReaderState()
@@ -94,6 +106,7 @@ final class AccountStore {
 
     private func reset() {
         timer?.cancel()
+        tab = 0
         account = nil
         reading = nil
         state = ReaderState()
