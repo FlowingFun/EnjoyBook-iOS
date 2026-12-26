@@ -37,7 +37,7 @@ struct LoginView: View {
                 Button("游客浏览") { submit(nil) }
             }
             .textInputAutocapitalization(.never).autocorrectionDisabled()
-            .navigationTitle("EnjoyBook")
+            .navigationTitle("海盐阅读")
             .toolbar { Button("关闭") { dismiss() } }
             .disabled(store.busy)
             .overlay { if store.busy { ProgressView() } }

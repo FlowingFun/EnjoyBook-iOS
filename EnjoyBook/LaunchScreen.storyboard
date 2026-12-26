@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="23094" targetRuntime="iOS.CocoaTouch" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES" initialViewController="sea-01-vc1">
+    <device id="retina6_12" orientation="portrait" appearance="light"/>
+    <dependencies>
+        <deployment identifier="iOS"/>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="23084"/>
+        <capability name="Safe area layout guides" minToolsVersion="9.0"/>
+        <capability name="System colors in document resources" minToolsVersion="11.0"/>
+        <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+    </dependencies>
+    <scenes>
+        <scene sceneID="sea-01-scn">
+            <objects>
+                <viewController id="sea-01-vc1" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="sea-01-vw1">
+                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <imageView userInteractionEnabled="NO" contentMode="scaleAspectFit" image="LaunchLogo" translatesAutoresizingMaskIntoConstraints="NO" id="sea-01-img">
+                                <rect key="frame" x="144.5" y="336" width="104" height="104"/>
+                            </imageView>
+                            <label opaque="NO" userInteractionEnabled="NO" text="海盐阅读" textAlignment="center" translatesAutoresizingMaskIntoConstraints="NO" id="sea-01-ttl">
+                                <rect key="frame" x="146" y="452" width="101" height="30"/>
+                                <fontDescription key="fontDescription" type="system" weight="semibold" pointSize="25"/>
+                                <color key="textColor" systemColor="labelColor"/>
+                            </label>
+                            <label opaque="NO" userInteractionEnabled="NO" text="让阅读多点滋味" textAlignment="center" translatesAutoresizingMaskIntoConstraints="NO" id="sea-01-tag">
+                                <rect key="frame" x="147" y="492" width="99" height="17"/>
+                                <fontDescription key="fontDescription" type="system" pointSize="14"/>
+                                <color key="textColor" systemColor="secondaryLabelColor"/>
+                            </label>
+                        </subviews>
+                        <viewLayoutGuide key="safeArea" id="sea-01-saf"/>
+                        <color key="backgroundColor" systemColor="systemBackgroundColor"/>
+                        <constraints>
+                            <constraint firstItem="sea-01-img" firstAttribute="centerX" secondItem="sea-01-vw1" secondAttribute="centerX" id="sea-02-c01"/>
+                            <constraint firstItem="sea-01-img" firstAttribute="centerY" secondItem="sea-01-vw1" secondAttribute="centerY" constant="-38" id="sea-02-c02"/>
+                            <constraint firstItem="sea-01-ttl" firstAttribute="centerX" secondItem="sea-01-vw1" secondAttribute="centerX" id="sea-02-c03"/>
+                            <constraint firstItem="sea-01-ttl" firstAttribute="top" secondItem="sea-01-img" secondAttribute="bottom" constant="12" id="sea-02-c04"/>
+                            <constraint firstItem="sea-01-tag" firstAttribute="centerX" secondItem="sea-01-vw1" secondAttribute="centerX" id="sea-02-c05"/>
+                            <constraint firstItem="sea-01-tag" firstAttribute="top" secondItem="sea-01-ttl" secondAttribute="bottom" constant="10" id="sea-02-c06"/>
+                        </constraints>
+                    </view>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="sea-01-rsp" userLabel="First Responder" sceneMemberID="firstResponder"/>
+            </objects>
+        </scene>
+    </scenes>
+    <resources>
+        <image name="LaunchLogo" width="104" height="104"/>
+        <systemColor name="labelColor"><color white="0.0" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/></systemColor>
+        <systemColor name="secondaryLabelColor"><color red="0.235" green="0.235" blue="0.263" alpha="0.6" colorSpace="custom" customColorSpace="sRGB"/></systemColor>
+        <systemColor name="systemBackgroundColor"><color white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/></systemColor>
+    </resources>
+</document>

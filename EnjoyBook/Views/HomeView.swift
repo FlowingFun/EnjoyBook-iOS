@@ -47,7 +47,7 @@ struct HomeView: View {
             }.padding(18).frame(maxWidth: 1040)
         }
         .background(LinearGradient(colors: [.cyan.opacity(0.09), .clear], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
-        .navigationTitle("EnjoyBook")
+        .navigationTitle("海盐阅读")
         .toolbar {
             if store.account == nil { Button("登录") { store.login = true } }
         }

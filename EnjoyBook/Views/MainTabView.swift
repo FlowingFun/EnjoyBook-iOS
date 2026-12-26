@@ -50,7 +50,7 @@ struct SignInPrompt: View {
     @Environment(AccountStore.self) private var store
     var body: some View {
         ContentUnavailableView {
-            Label("登录 EnjoyBook", systemImage: "person.crop.circle")
+            Label("登录海盐阅读", systemImage: "person.crop.circle")
         } description: {
             Text("在不同设备间接着读，同步书架、书签与笔记。")
         } actions: {

@@ -21,6 +21,7 @@
 		E77529B93C9EECD505035A51 /* ReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7F96C54BCAD55D85322529D /* ReaderView.swift */; };
 		542BCE3DCB16E3757B83166D /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84844A8A4B8429B75A491480 /* SettingsView.swift */; };
 		7BFC566765CCA0C86C6DB5F1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B0CAE9DBF08723A33CE40815 /* Assets.xcassets */; };
+		BC2000000000000000000001 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = BC2000000000000000000002 /* LaunchScreen.storyboard */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -38,6 +39,7 @@
 		D7F96C54BCAD55D85322529D /* ReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReaderView.swift"; sourceTree = "<group>"; };
 		84844A8A4B8429B75A491480 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SettingsView.swift"; sourceTree = "<group>"; };
 		B0CAE9DBF08723A33CE40815 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		BC2000000000000000000002 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		CA029650853C7DDA3EFE477F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		8455DD6E5B4F18E5C3DFF340 /* EnjoyBook.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = EnjoyBook.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -69,6 +71,7 @@
 				A0CD9DA7E3299E7F5D446D33 /* Components */,
 				62C3611D10A3A15BA64889D7 /* Views */,
 				B0CAE9DBF08723A33CE40815 /* Assets.xcassets */,
+				BC2000000000000000000002 /* LaunchScreen.storyboard */,
 				CA029650853C7DDA3EFE477F /* Info.plist */,
 			);
 			path = EnjoyBook;
@@ -175,6 +178,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				7BFC566765CCA0C86C6DB5F1 /* Assets.xcassets in Resources */,
+				BC2000000000000000000001 /* LaunchScreen.storyboard in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -253,7 +257,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = EnjoyBook/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = app.enjoybook.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTS_MACCATALYST = NO;
@@ -275,7 +279,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = EnjoyBook/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = app.enjoybook.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTS_MACCATALYST = NO;

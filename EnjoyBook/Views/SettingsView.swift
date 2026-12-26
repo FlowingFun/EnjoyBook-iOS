@@ -49,7 +49,7 @@ struct SettingsView: View {
                     Task { await store.logout() }
                 }.disabled(store.busy || store.saving)
             } else { Button("登录或设置服务地址") { store.login = true } }
-            Section("EnjoyBook") {
+            Section("海盐阅读") {
                 LabeledContent("版本", value: AppUpdateChecker.currentVersion)
                 Button("检查更新") {
                     Task {
