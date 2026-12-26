@@ -294,11 +294,11 @@ private struct InvitationManager: View {
                 Text("请及时复制，完整码仅本次可见。").font(.footnote).foregroundStyle(Glacier.detail)
             }
             HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(item.date(item.created) + " 生成")
-                    Text(item.timeline)
-                }.font(.footnote.monospacedDigit()).foregroundStyle(Glacier.detail)
-                if active && code == nil { Spacer(minLength: 0); revokeButton(item) }
+                Text(item.timeline).font(.footnote.monospacedDigit()).foregroundStyle(Glacier.detail)
+                if active && code == nil {
+                    Spacer(minLength: 0)
+                    revokeButton(item).padding(.vertical, -8)
+                }
             }
             if let code {
                 HStack {
