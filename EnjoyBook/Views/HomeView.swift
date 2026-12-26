@@ -2,59 +2,45 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(AccountStore.self) private var store
-    @State private var chart = "top100"
-    private let charts = [("top100","总榜"),("maodun","茅盾奖"),("short-reads","轻读"),("recent","新书")]
     private var topics: [CollectionInfo] { (store.catalog.collections ?? []).filter { $0.kind == "topic" } }
     private var featured: [Book] {
-        let entries = store.catalog.collections?.first { $0.slug == chart }?.items ?? []
+        let entries = store.catalog.collections?.first { $0.slug == "top100" }?.items ?? []
         return entries.prefix(4).compactMap { store.book($0.i) }
     }
     var body: some View {
-        ScrollView {
-            if store.query.isEmpty {
-                LazyVStack(alignment: .leading, spacing: 17) {
-                    if let book = store.mostRecent ?? store.catalog.books.first {
-                        Recommendation(book: book)
-                    }
-                    HStack(spacing: 8) {
-                        Button { store.select(1) } label: { shortcut("分类") }
-                        NavigationLink { CollectionList(kind: "chart") } label: { shortcut("榜单") }
-                        NavigationLink { CollectionList(kind: "topic") } label: { shortcut("书单") }
-                        NavigationLink { AuthorsView() } label: { shortcut("作者") }
-                    }.buttonStyle(.plain)
-                    if !topics.isEmpty {
-                        NavigationLink { CollectionList(kind: "topic") } label: { heading("精选书单", "全部 \(topics.count) 辑") }
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 12) {
-                                ForEach(topics) { topic in
-                                    NavigationLink { CollectionPage(list: topic) } label: { TopicCard(list: topic) }
-                                }
-                            }
-                        }.scrollClipDisabled()
-                    }
-                    NavigationLink { CollectionList(kind: "chart") } label: { heading("榜单精选", "全部榜单") }
-                    HStack(spacing: 6) {
-                        ForEach(charts.indices, id: \.self) { index in
-                            Chip(text: charts[index].1, selected: chart == charts[index].0) { chart = charts[index].0 }
+        VStack(spacing: 0) {
+            SearchHeader().padding(.horizontal, 18)
+            ScrollView {
+                if store.query.isEmpty {
+                    LazyVStack(alignment: .leading, spacing: 17) {
+                        if let book = store.mostRecent ?? store.catalog.books.first {
+                            Recommendation(book: book)
                         }
-                    }
-                    BookGrid(books: featured, compact: true)
-                    ForEach(["中国文学","外国文学","人文社科"], id: \.self) { item in
-                        let books = store.catalog.byCategory[item] ?? []
-                        NavigationLink {
-                            ScrollView { BookGrid(books: books).padding() }.navigationTitle(item)
-                        } label: { heading(item, "查看全部") }
-                        BookGrid(books: Array(books.prefix(4)), compact: true)
-                    }
-                    Text("最近上架").font(.system(size: 19, weight: .bold))
-                    BookGrid(books: Array(store.catalog.latest.prefix(12)))
-                }.buttonStyle(.plain).padding(.bottom, 20)
-            } else { SearchResults() }
-        }.scrollDismissesKeyboard(.immediately).refreshable { await store.connect() }
-            .safeAreaInset(edge: .top, spacing: 6) {
-                SearchHeader().background(Glacier.background.ignoresSafeArea(edges: .top))
-            }
-            .padding(.horizontal, 18)
+                        HStack(spacing: 8) {
+                            Button { store.select(1) } label: { shortcut("分类") }
+                            NavigationLink { CollectionList(kind: "chart") } label: { shortcut("榜单") }
+                            NavigationLink { CollectionList(kind: "topic") } label: { shortcut("书单") }
+                            NavigationLink { AuthorsView() } label: { shortcut("作者") }
+                        }.buttonStyle(.plain)
+                        if !topics.isEmpty {
+                            NavigationLink { CollectionList(kind: "topic") } label: { heading("精选书单", "全部 \(topics.count) 辑") }
+                            TopicShelf(topics: topics)
+                        }
+                        NavigationLink { CollectionList(kind: "chart") } label: { heading("榜单精选", "全部榜单") }
+                        BookGrid(books: featured, compact: true)
+                        ForEach(["中国文学","外国文学","人文社科"], id: \.self) { item in
+                            let books = store.catalog.byCategory[item] ?? []
+                            NavigationLink {
+                                ScrollView { BookGrid(books: books).padding() }.navigationTitle(item)
+                            } label: { heading(item, "查看全部") }
+                            BookGrid(books: Array(books.prefix(4)), compact: true)
+                        }
+                        Text("最近上架").font(.system(size: 19, weight: .bold))
+                        BookGrid(books: Array(store.catalog.latest.prefix(12)))
+                    }.buttonStyle(.plain).padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 20)
+                } else { SearchResults().padding(.horizontal, 18) }
+            }.scrollDismissesKeyboard(.immediately).refreshable { await store.connect() }
+        }
     }
 
     private func shortcut(_ name: String) -> some View {
@@ -110,8 +96,57 @@ private struct Recommendation: View {
     }
 }
 
+private struct TopicShelf: View {
+    let topics: [CollectionInfo]
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var currentID: String?
+
+    var body: some View {
+        if sizeClass == .regular {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 286), spacing: 16)], spacing: 16) {
+                ForEach(topics) { link($0) }
+            }
+        } else if topics.count == 1 {
+            link(topics[0])
+        } else {
+            // One scroll target per viewport. Keep gutters inside each page so
+            // adjacent cards stay outside the screen even after rotation.
+            VStack(spacing: 0) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 0) {
+                        ForEach(topics) { topic in
+                            link(topic)
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 14)
+                                .containerRelativeFrame(.horizontal)
+                                .id(topic.slug)
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $currentID)
+                .padding(.top, -14)
+
+                HStack(spacing: 5) {
+                    ForEach(topics) { topic in
+                        let active = topic.slug == (currentID ?? topics.first?.slug)
+                        Capsule().fill(active ? Glacier.action : Glacier.detail.opacity(0.28))
+                            .frame(width: active ? 14 : 5, height: 5)
+                    }
+                }.accessibilityHidden(true)
+            }
+            .padding(.horizontal, -18)
+        }
+    }
+
+    private func link(_ topic: CollectionInfo) -> some View {
+        NavigationLink { CollectionPage(list: topic) } label: { TopicCard(list: topic) }
+            .buttonStyle(.plain)
+    }
+}
+
 private struct TopicCard: View {
-    var expanded: Bool = false
     let list: CollectionInfo
     @Environment(AccountStore.self) private var store
     var body: some View {
@@ -128,7 +163,7 @@ private struct TopicCard: View {
                 Text(list.subtitle ?? "").font(.system(size: 12)).lineLimit(2).foregroundStyle(Glacier.detail)
                 Text("\(list.items.count) 部精选").font(.caption.bold()).foregroundStyle(Glacier.action)
             }.frame(maxWidth: .infinity, alignment: .leading)
-        }.padding(14).frame(width: expanded ? nil : 286).frame(minHeight: 112)
+        }.padding(14).frame(maxWidth: .infinity, minHeight: 112)
         .background(.white.opacity(0.5), in: RoundedRectangle(cornerRadius: 18))
         .liquid(RoundedRectangle(cornerRadius: 18))
     }
@@ -145,7 +180,7 @@ struct CollectionList: View {
                     .font(.system(size: 14)).foregroundStyle(Glacier.detail)
                 ForEach(lists) { list in
                     NavigationLink { CollectionPage(list: list) } label: {
-                        TopicCard(expanded: true, list: list)
+                        TopicCard(list: list)
                     }.buttonStyle(.plain)
                 }
             }.padding(18).frame(maxWidth: 760)

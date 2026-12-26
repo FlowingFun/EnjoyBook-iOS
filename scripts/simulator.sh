@@ -15,10 +15,12 @@ extension AccountStore {
             Book(i: String(i), t: "阅读样本第" + String(i) + "册", a: "示例作者", cat: "中国文学", sub: "散文随笔", summary: nil, edition: nil, lang: "zh", tags: nil, rank: i, pages: nil, added: i, n: 2000, revision: nil, previousPages: nil)
         }
         let rows = books.map { CollectionInfo.Entry(i: $0.i) }
-        catalog = Catalog(books: books, collections: [
-            CollectionInfo(slug: "top100", title: "总榜", kind: "chart", subtitle: "示例榜单", items: rows),
-            CollectionInfo(slug: "demo", title: "五大名家书房", kind: "topic", subtitle: "阅读样本与多行说明排版预览", items: rows)
-        ])
+        let topics = ["五大名家书房", "城市与远方", "读懂中国与时代", "文学地图", "走近自然", "夏日短篇"].enumerated().map { i, title in
+            CollectionInfo(slug: "topic-\(i)", title: title, kind: "topic",
+                           subtitle: "阅读样本与多行说明排版预览，了解不同的故事与风景。", items: rows)
+        }
+        let chart = CollectionInfo(slug: "top100", title: "总榜", kind: "chart", subtitle: "示例榜单", items: rows)
+        catalog = Catalog(books: books, collections: [chart] + topics)
         if page == "connectionError" {
             catalog = Catalog(books: [], collections: nil)
             message = "暂时无法连接书库，请稍后重试"
@@ -61,6 +63,20 @@ sed -i '' 's/@State private var sort = "推荐排序"/@State private var sort = 
 sed -i '' 's/@State private var choosing = false/@State private var choosing = ProcessInfo.processInfo.environment["SCREEN"] == "selection"/' EnjoyBook/Views/LibraryView.swift
 sed -i '' 's/@State private var avatar = false/@State private var avatar = ProcessInfo.processInfo.environment["SCREEN"] == "avatar"/' EnjoyBook/Views/SettingsView.swift
 sed -i '' 's/await load(request)/await sampleChapter()/;s/try await ChapterSource.fetch(index, book: book, api: api, initial: initial)/try await Self.sampleSource(index)/' EnjoyBook/Views/ReaderView.swift
+# Show the actual paging layout with neighbors on both sides and at the end.
+sed -i '' '/^                \.scrollPosition(id: \$currentID)/a\
+                .task { await previewTopicPage() }' EnjoyBook/Views/HomeView.swift
+cat >> EnjoyBook/Views/HomeView.swift <<'SWIFT'
+
+private extension TopicShelf {
+    func previewTopicPage() async {
+        let screen = ProcessInfo.processInfo.environment["SCREEN"]
+        guard screen == "homeMiddle" || screen == "homeLast" else { return }
+        try? await Task.sleep(for: .milliseconds(300))
+        currentID = screen == "homeMiddle" ? topics[2].id : topics.last?.id
+    }
+}
+SWIFT
 # Synthetic, high-contrast covers test whether text bleeds through the dock.
 sed -i '' '/^        \.aspectRatio(0.71, contentMode: .fit)/a\
         .overlay { if ProcessInfo.processInfo.environment["SCREEN"] == "navigation" { PreviewJacket(book: book) } }' EnjoyBook/Components/CoverImage.swift
@@ -382,7 +398,7 @@ ready="$container/Documents/ready"
 failures=0
 inkPages="readInk readInkNext readInkMenu readInkSettings readArt readInkArt"
 boundaryPages="readNightTheme readNightLive readDeepPatterns readDeepType readTurn readWarm readBack readNightNotes readDeepTOC readNightJump readDeepEditor readNightFailure"
-libraryPages="launch rank rankFilled avatar selection admin home library navigation filtered profile login register shelf recent recentFilled search empty detail topics charts collection authors notes notesFilled connectionError syncError"
+libraryPages="home homeMiddle homeLast launch rank rankFilled avatar selection admin library navigation filtered profile login register shelf recent recentFilled search empty detail topics charts collection authors notes notesFilled connectionError syncError"
 readerPages="read read2 readMenu readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
 case "${GALLERY_SUITE:-all}" in
     library) pages="$libraryPages" ;;

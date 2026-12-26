@@ -116,19 +116,6 @@ extension View {
 
 }
 
-struct Chip: View {
-    let text: String
-    let selected: Bool
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            Text(text).font(.system(size: 13, weight: selected ? .semibold : .regular))
-                .padding(.horizontal, 9).frame(height: 32).icePill(selected)
-                .frame(minHeight: 44).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
 struct SearchHeader: View {
     @Environment(AccountStore.self) private var store
     var library = false
