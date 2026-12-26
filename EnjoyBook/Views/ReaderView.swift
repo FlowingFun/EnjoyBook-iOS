@@ -32,8 +32,10 @@ struct ReaderView: View {
     @State private var initialPreferences: ReaderPreferences?
     @State private var toc: [ChapterInfo] = []
     @State private var content: Chapter?
-    @State private var images: [Int: ReaderImage] = [:]
-    @State private var plate: ReaderImage?
+    @State private var buffer = ReadingWindow()
+    @State private var warming: Task<Void, Never>?
+    @State private var slow = false
+    @State private var plate: UIImage?
     @State private var pages = Pages()
     @State private var ch = 0
     @State private var page = 0
@@ -80,7 +82,7 @@ struct ReaderView: View {
             .opacity(focus ? 1 : 0).disabled(!focus)
             GeometryReader { geometry in
                 ZStack {
-                    if let failure {
+                    if let failure, !hasPage {
                         ContentUnavailableView {
                             Label("暂时无法打开", image: "eb-book-open")
                         } description: {
@@ -88,9 +90,9 @@ struct ReaderView: View {
                         } actions: {
                             Button("重试") { request = Destination(chapter: request.chapter, anchor: request.anchor) }
                         }
-                    } else if loading { ProgressView() }
+                    } else if loading && !hasPage { ProgressView() }
                     else if let plate {
-                        PlateView(image: plate.display(on: paper), size: geometry.size, turn: turn).id(zoomReset)
+                        PlateView(image: plate, size: geometry.size, turn: turn).id(zoomReset)
                     } else if pages.ranges.indices.contains(page) {
                         if scroll {
                             PageView(viewport: geometry.size, text: pages.text, scroll: true, ratio: ratio,
@@ -108,7 +110,7 @@ struct ReaderView: View {
                     }
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
-                .onChange(of: geometry.size, initial: true) { _, value in size = value; layout() }
+                .onChange(of: geometry.size, initial: true) { _, value in size = value }
             }
             HStack(spacing: 0) {
                 Button {
@@ -123,7 +125,7 @@ struct ReaderView: View {
                 Spacer()
                 Button("\(progress)%") { toggleControls() }
             }
-            .frame(height: 36).opacity(focus && !loading && failure == nil ? 1 : 0).disabled(!focus || loading || failure != nil)
+            .frame(height: 36).opacity(focus && hasPage ? 1 : 0).disabled(!focus || loading || failure != nil)
         }
         .buttonStyle(.plain)
         .font(.system(size: 12).monospacedDigit())
@@ -133,13 +135,27 @@ struct ReaderView: View {
         .frame(maxWidth: book.isAlbum ? .infinity : 830)
         .frame(maxWidth: .infinity)
         .overlay(alignment: .top) {
-            if !focus || failure != nil || loading {
+            if !focus || !hasPage {
                 header.padding(.top, 14).transition(.move(edge: .top).combined(with: .opacity))
             }
         }
         .overlay(alignment: .bottom) {
-            if !focus && failure == nil && !loading {
+            if !focus && hasPage {
                 footer.transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if hasPage {
+                if let failure {
+                    HStack {
+                        Text(failure).lineLimit(2)
+                        Button("重试") { request = Destination(chapter: request.chapter, anchor: request.anchor) }
+                        Button("取消") { self.failure = nil }
+                    }.font(.footnote).padding(12).readerBar(paper).padding(.bottom, 84)
+                } else if loading && slow {
+                    ProgressView().controlSize(.small).padding(8).readerBar(paper)
+                        .padding(.bottom, focus ? 4 : 84).allowsHitTesting(false)
+                }
             }
         }
         .tint(paper.accent)
@@ -169,11 +185,20 @@ struct ReaderView: View {
             if enabled { theme = systemScheme == .dark ? nightPaper : dayPaper }
         }
         .accessibilityAction(.escape) { dismiss() }
-        .onChange(of: paper) { layout() }
+        .task(id: metrics) { await reflow() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            warming?.cancel()
+            if !loading { buffer.keep(around: ch, radius: 0) }
+        }
         .onAppear { restorePreferences() }
         .task(id: request) { await load(request) }
         .task(id: phase) { await countTime() }
-        .onDisappear { syncPreferences(); Task { await store.flush() } }
+        .onDisappear {
+            warming?.cancel()
+            buffer.clear()
+            syncPreferences()
+            Task { await store.flush() }
+        }
         .sheet(item: $sheet, onDismiss: syncPreferences) { panel in
             NavigationStack {
                 Group {
@@ -555,10 +580,47 @@ struct ReaderView: View {
         store.change { $0.pos[book.i] = mark }
     }
 
-    private func layout() {
-        guard let content, size.width > 60, size.height > 60 else { return }
-        pages = Pages(content, images: images, paper: paper, size: size)
-        page = pages.index(at: ratio)
+    private var metrics: Typesetting { Typesetting(paper: paper, size: size) }
+    private var hasPage: Bool { plate != nil || !pages.ranges.isEmpty }
+
+    private func prepare(_ index: Int, _ settings: Typesetting, initial: Chapter? = nil,
+                         priority: TaskPriority = .userInitiated) async throws -> RenderedChapter {
+        let book = book, api = api
+        return try await buffer.prepare(index, metrics: settings, priority: priority) {
+            try await ChapterSource.fetch(index, book: book, api: api, initial: initial)
+        }
+    }
+
+    private func prefetch() {
+        warming?.cancel()
+        buffer.keep(around: ch)
+        let center = ch, settings = metrics
+        warming = Task {
+            // Allow the current page to reach the display first.
+            do { try await Task.sleep(for: .milliseconds(90)) } catch { return }
+            for index in [center + 1, center - 1] where toc.indices.contains(index) {
+                guard !Task.isCancelled, center == ch, settings == metrics else { return }
+                // A failed speculative fetch must not replace the visible chapter or
+                // trigger an account change. A real page turn will retry it.
+                _ = try? await prepare(index, settings, priority: .utility)
+            }
+        }
+    }
+
+    private func reflow() async {
+        guard hasPage, !loading, size.width > 60, size.height > 60 else { return }
+        let index = ch, settings = metrics
+        do {
+            try await Task.sleep(for: .milliseconds(90))
+            guard !loading, ch == index, settings == metrics else { return }
+            let result = try await prepare(index, settings)
+            try Task.checkCancellation()
+            guard !loading, ch == index, settings == metrics else { return }
+            pages = result.pages
+            page = pages.index(at: ratio)
+            plate = result.plate
+            prefetch()
+        } catch { /* The old page remains valid if another reflow supersedes us. */ }
     }
 
     private func refreshInk() {
@@ -573,8 +635,9 @@ struct ReaderView: View {
     }
 
     private func turn(_ delta: Int) {
-        guard !loading else { return }
         if delta == 0 { toggleControls(); return }
+        guard !loading else { return }
+        failure = nil
         focus = true
         quote = ""
         if !book.isAlbum && !scroll && pages.ranges.indices.contains(page + delta) {
@@ -588,9 +651,17 @@ struct ReaderView: View {
     }
 
     private func load(_ target: Destination) async {
+        warming?.cancel()
         loading = true
+        slow = false
         failure = nil
+        let delay = Task {
+            do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+            if request == target && loading { slow = true }
+        }
+        defer { delay.cancel() }
         do {
+            var initial: Chapter?
             var index = target.chapter ?? reading.mark?.ch ?? 0
             var anchor = target.anchor
             if let count = book.pages, count > 0 {
@@ -599,10 +670,6 @@ struct ReaderView: View {
                     index -= removed
                 }
                 index = min(count - 1, max(0, index))
-                let data = try await api.data("volume/\(book.i)/\(index)")
-                guard let image = UIImage(data: data) else { throw ServiceError.corrupt }
-                try Task.checkCancellation()
-                plate = ReaderImage(image)
                 if toc.isEmpty {
                     toc = (0..<count).map { n in
                         let title = "第 \(n + 1) 页"
@@ -610,7 +677,6 @@ struct ReaderView: View {
                     }
                 }
             } else {
-                var initial: Chapter?
                 if target.chapter == nil {
                     let query = reading.mark.map { "?ch=\($0.ch)" } ?? ""
                     let doc: Contents = try await api.fetch("book/\(book.i)/toc" + query)
@@ -620,34 +686,42 @@ struct ReaderView: View {
                     (index, anchor) = doc.locate(reading.mark, in: book)
                     if doc.chapter.ch == index { initial = doc.chapter }
                 }
-                let chapter: Chapter
-                if let initial { chapter = initial }
-                else { chapter = try await api.fetch("book/\(book.i)/ch/\(index)") }
-                guard chapter.ch == index, toc.indices.contains(index) else { throw ServiceError.corrupt }
-                var artwork: [Int: ReaderImage] = [:]
-                for image in chapter.images ?? [] {
-                    let data: Data
-                    if let path = image.path { data = try await api.data(path) }
-                    else if let bytes = Data(base64Encoded: image.base64 ?? "") { data = bytes }
-                    else { throw ServiceError.corrupt }
-                    guard let decoded = UIImage(data: data) else { throw ServiceError.corrupt }
-                    artwork[image.line] = ReaderImage(decoded)
-                }
-                try Task.checkCancellation()
-                content = chapter
-                images = artwork
             }
-            ch = index
-            ratio = anchor
-            layout()
-            loading = false
+            guard toc.indices.contains(index) else { throw ServiceError.corrupt }
+            while size.width <= 60 || size.height <= 60 { try await Task.sleep(for: .milliseconds(16)) }
+            try Task.checkCancellation()
+            guard request == target else { return }
+            while true {
+                let settings = metrics
+                let result = try await prepare(index, settings, initial: initial)
+                try Task.checkCancellation()
+                guard request == target else { return }
+                if metrics != settings { continue }
+                // Publish the new content, anchor and page number together. Never
+                // transition through an empty view while the network is busy.
+                var swap = Transaction(animation: nil)
+                swap.disablesAnimations = true
+                withTransaction(swap) {
+                    content = result.source.chapter
+                    plate = result.plate
+                    pages = result.pages
+                    ch = index
+                    ratio = anchor
+                    page = result.pages.index(at: anchor)
+                    loading = false
+                    slow = false
+                    if book.isAlbum { zoomReset = UUID() }
+                }
+                break
+            }
             if target.pageTurn { refreshInk() }
             save()
+            prefetch()
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, request == target else { return }
             if case ServiceError.http(401) = error { store.sessionExpired(); return }
             failure = error.localizedDescription
-            focus = false
+            if !hasPage { focus = false }
             loading = false
         }
     }
@@ -662,6 +736,110 @@ struct ReaderView: View {
                 let key = formatter.string(from: .now)
                 store.change { $0.time += 10; $0.days[key, default: 0] += 10 }
             }
+        }
+    }
+}
+
+private struct Typesetting: Equatable, Sendable {
+    let paper: Paper
+    let size: CGSize
+}
+
+private struct ChapterSource: Sendable {
+    var chapter: Chapter?
+    var images: [Int: ReaderImage] = [:]
+    var plate: ReaderImage?
+
+    static func fetch(_ index: Int, book: Book, api: APIClient, initial: Chapter?) async throws -> Self {
+        if book.isAlbum {
+            let bytes = try await api.data("volume/\(book.i)/\(index)")
+            try Task.checkCancellation()
+            guard let image = UIImage(data: bytes) else { throw ServiceError.corrupt }
+            return Self(plate: ReaderImage(image.preparingForDisplay() ?? image))
+        }
+        let chapter: Chapter
+        if let initial { chapter = initial }
+        else { chapter = try await api.fetch("book/\(book.i)/ch/\(index)") }
+        guard chapter.ch == index else { throw ServiceError.corrupt }
+        var artwork: [Int: ReaderImage] = [:]
+        for image in chapter.images ?? [] {
+            try Task.checkCancellation()
+            let data: Data
+            if let path = image.path { data = try await api.data(path) }
+            else if let bytes = Data(base64Encoded: image.base64 ?? "") { data = bytes }
+            else { throw ServiceError.corrupt }
+            guard let decoded = UIImage(data: data) else { throw ServiceError.corrupt }
+            artwork[image.line] = ReaderImage(decoded)
+        }
+        return Self(chapter: chapter, images: artwork)
+    }
+}
+
+private struct RenderedChapter: Sendable {
+    let source: ChapterSource
+    let pages: Pages
+    let plate: UIImage?
+}
+
+// One window per open book. Only current and adjacent chapters remain in memory.
+// An in-flight prefetch is promoted when a page turn awaits that same task.
+@MainActor private final class ReadingWindow {
+    private final class Slot {
+        let source: Task<ChapterSource, Error>
+        var metrics: Typesetting?
+        var rendered: Task<RenderedChapter, Error>?
+        var generation = 0
+        init(_ task: Task<ChapterSource, Error>) { source = task }
+        func cancel() {
+            source.cancel()
+            rendered?.cancel()
+        }
+    }
+    private var slots: [Int: Slot] = [:]
+
+    func keep(around index: Int, radius: Int = 1) {
+        for key in Array(slots.keys) where abs(index - key) > radius {
+            slots.removeValue(forKey: key)?.cancel()
+        }
+    }
+
+    func clear() {
+        for slot in slots.values { slot.cancel() }
+        slots.removeAll()
+    }
+
+    func prepare(_ index: Int, metrics: Typesetting, priority: TaskPriority,
+                 load: @escaping @Sendable () async throws -> ChapterSource) async throws -> RenderedChapter {
+        try Task.checkCancellation()
+        let slot: Slot
+        if let existing = slots[index] { slot = existing }
+        else {
+            slot = Slot(Task.detached(priority: priority) { try await load() })
+            slots[index] = slot
+        }
+        if slot.metrics != metrics {
+            slot.rendered?.cancel()
+            slot.generation += 1
+            slot.metrics = metrics
+            let fetch = slot.source
+            slot.rendered = Task.detached(priority: priority) {
+                let source = try await fetch.value
+                try Task.checkCancellation()
+                let pages = source.chapter.map {
+                    Pages($0, images: source.images, paper: metrics.paper, size: metrics.size)
+                } ?? Pages()
+                let plate = source.plate?.display(on: metrics.paper)
+                try Task.checkCancellation()
+                guard plate != nil || !pages.ranges.isEmpty else { throw ServiceError.corrupt }
+                return RenderedChapter(source: source, pages: pages, plate: plate)
+            }
+        }
+        let generation = slot.generation
+        guard let task = slot.rendered else { throw ServiceError.corrupt }
+        do { return try await task.value }
+        catch {
+            if slots[index] === slot && generation == slot.generation { slots[index] = nil }
+            throw error
         }
     }
 }

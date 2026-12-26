@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-struct Paper: Equatable {
+struct Paper: Equatable, Sendable {
     var size: Double
     var lineHeight: Double
     var bold: Bool
@@ -29,8 +29,9 @@ struct Paper: Equatable {
 
 // Keep the original intact for switching themes and sharing. Generate a
 // monochrome copy only for the visible chapter, and reuse it after reflow.
-@MainActor
-final class ReaderImage {
+final class ReaderImage: @unchecked Sendable {
+    // Background reflows may overlap when the font slider moves.
+    private let lock = NSLock()
     let original: UIImage
     init(_ image: UIImage) { original = image }
 
@@ -57,7 +58,10 @@ final class ReaderImage {
         return UIImage(cgImage: result, scale: original.scale, orientation: original.imageOrientation)
     }()
 
-    func display(on paper: Paper) -> UIImage { paper.eink ? monochrome : original }
+    func display(on paper: Paper) -> UIImage {
+        guard paper.eink else { return original }
+        return lock.withLock { monochrome }
+    }
 }
 
 extension Paper {
@@ -98,12 +102,14 @@ extension View {
     }
 }
 
-@MainActor
-struct Pages {
-    var text = NSAttributedString(string: "")
-    var ranges: [NSRange] = []
-    var starts: [Double] = []
-    var size = CGSize.zero
+// Construct each independent TextKit stack on one worker thread. Only immutable
+// attributed content and integer ranges leave that worker, never the layout manager.
+final class Pages: @unchecked Sendable {
+    @MainActor private var slices: [Int: NSAttributedString] = [:]
+    private(set) var text = NSAttributedString(string: "")
+    private(set) var ranges: [NSRange] = []
+    private(set) var starts: [Double] = []
+    private(set) var size = CGSize.zero
 
     init() {}
 
@@ -173,6 +179,7 @@ struct Pages {
         var skipped = 0
         var offset = 0
         while offset < storage.length {
+            if Task.isCancelled { return }
             let container = NSTextContainer(size: size)
             container.lineFragmentPadding = 0
             layout.addTextContainer(container)
@@ -187,7 +194,9 @@ struct Pages {
     }
 
     // A page may begin halfway through a paragraph. Do not indent that line again.
-    func slice(_ page: Int) -> NSAttributedString {
+    @MainActor func slice(_ page: Int) -> NSAttributedString {
+        if let cached = slices[page] { return cached }
+        if slices.count >= 5 { slices = slices.filter { abs($0.key - page) <= 2 } }
         let range = ranges[page]
         let result = NSMutableAttributedString(attributedString: text.attributedSubstring(from: range))
         if range.location > 0, (text.string as NSString).character(at: range.location - 1) != 10,
@@ -197,6 +206,7 @@ struct Pages {
             let first = (result.string as NSString).paragraphRange(for: NSRange(location: 0, length: 0))
             result.addAttribute(.paragraphStyle, value: adjusted, range: first)
         }
+        slices[page] = result
         return result
     }
 
@@ -332,7 +342,8 @@ struct PageView: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.parent = self
-        guard view.attributedText != text || view.isScrollEnabled != scroll else { return }
+        guard context.coordinator.lastText !== text || view.isScrollEnabled != scroll else { return }
+        context.coordinator.lastText = text
         view.isScrollEnabled = scroll
         view.showsVerticalScrollIndicator = scroll
         view.attributedText = text
@@ -346,6 +357,7 @@ struct PageView: UIViewRepresentable {
     }
 
     @MainActor final class Coordinator: NSObject, UITextViewDelegate {
+        var lastText: NSAttributedString?
         var parent: PageView
         init(_ parent: PageView) { self.parent = parent }
         @objc func swipe(_ gesture: UISwipeGestureRecognizer) {

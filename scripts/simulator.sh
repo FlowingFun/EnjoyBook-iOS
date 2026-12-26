@@ -39,11 +39,33 @@ SWIFT
 sed -i '' 's/@State private var register = false/@State private var register = ProcessInfo.processInfo.environment["SCREEN"] == "register"/' EnjoyBook/Views/LoginView.swift
 sed -i '' 's/@State private var choosing = false/@State private var choosing = ProcessInfo.processInfo.environment["SCREEN"] == "selection"/' EnjoyBook/Views/LibraryView.swift
 sed -i '' 's/@State private var avatar = false/@State private var avatar = ProcessInfo.processInfo.environment["SCREEN"] == "avatar"/' EnjoyBook/Views/SettingsView.swift
-sed -i '' 's/await load(request)/await sampleChapter()/' EnjoyBook/Views/ReaderView.swift
+sed -i '' 's/await load(request)/await sampleChapter()/;s/try await ChapterSource.fetch(index, book: book, api: api, initial: initial)/try await Self.sampleSource(index)/' EnjoyBook/Views/ReaderView.swift
 cat >> EnjoyBook/Views/ReaderView.swift <<'SWIFT'
 
 extension ReaderView {
+    private static func sampleSource(_ index: Int) async throws -> ChapterSource {
+        try await Task.sleep(for: .milliseconds(450))
+        let content = Chapter(ch: index, heading: "第二章　出海", body: Array(repeating: "船渐渐驶出港湾。阳光照在水面，风里带着海盐的气息。", count: 30), images: nil)
+        return ChapterSource(chapter: content)
+    }
+
     private func sampleChapter() async {
+        var images: [Int: ReaderImage] = [:]
+        if request.chapter == 1 {
+            let previous = pages
+            let observer = Task {
+                for _ in 0..<20 {
+                    guard ch == 0 else { break }
+                    precondition(hasPage && pages === previous && failure == nil, "Old page disappeared during chapter load")
+                    try? await Task.sleep(for: .milliseconds(15))
+                }
+            }
+            await load(request)
+            await observer.value
+            precondition(ch == 1 && page == 0 && hasPage && !loading && failure == nil)
+            await galleryReady()
+            return
+        }
         let mode = ProcessInfo.processInfo.environment["SCREEN"]
         let ink = mode?.hasPrefix("readInk") == true
         theme = ink ? 4 : 0
@@ -82,7 +104,25 @@ extension ReaderView {
         }
         ratio = mode == "read2" ? 0.54 : 0
         loading = false
-        layout()
+        while size.width < 60 || size.height < 60 { try? await Task.sleep(for: .milliseconds(16)) }
+        guard let initial = content else { preconditionFailure() }
+        let sample = ChapterSource(chapter: initial, images: images)
+        let result = try! await buffer.prepare(0, metrics: metrics, priority: .userInitiated) { sample }
+        pages = result.pages
+        page = pages.index(at: ratio)
+        if mode == "readTurn" || mode == "readWarm" {
+            toc.append(ChapterInfo(heading: "第二章　出海", label: "第二章", offset: 1000, n: 750, toc: 1, bodyStart: nil))
+            page = pages.ranges.count - 1
+            precondition(pages.slice(page) === pages.slice(page))
+            if mode == "readWarm" {
+                let ready = try! await prepare(1, metrics, priority: .utility)
+                let cached = try! await prepare(1, metrics)
+                precondition(cached.pages === ready.pages)
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+            turn(1)
+            return
+        }
         try? await Task.sleep(for: .seconds(1))
         for _ in 0..<100 where pages.ranges.isEmpty {
             try? await Task.sleep(for: .milliseconds(100))
@@ -203,8 +243,9 @@ container=$(xcrun simctl get_app_container "$udid" app.enjoybook.ios data)
 ready="$container/Documents/ready"
 failures=0
 inkPages="readInk readInkNext readInkMenu readInkSettings readArt readInkArt"
-pages="launch read read2 readMenu readTOC readNotes readEditor readType readTheme readPatterns readJump rank avatar selection admin home library profile login register shelf recent search empty detail topics charts collection authors notes $inkPages"
+pages="launch read read2 readMenu readTOC readNotes readEditor readType readTheme readPatterns readJump rank avatar selection admin home library profile login register shelf recent search empty detail topics charts collection authors notes readTurn readWarm $inkPages"
 if [[ "${GITHUB_REF_NAME:-}" == codex/ios-eink ]]; then pages="read $inkPages"; fi
+if [[ "${GITHUB_REF_NAME:-}" == codex/ios-smooth* ]]; then pages="read readTurn readWarm readInk home library"; fi
 for page in $pages; do
     rm -f "$ready"
     SIMCTL_CHILD_SCREEN="$page" xcrun simctl launch --terminate-running-process "$udid" app.enjoybook.ios
