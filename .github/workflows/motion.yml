@@ -1,0 +1,21 @@
+name: Simulator frame timings
+on:
+  workflow_dispatch:
+  push:
+    branches: [perf/motion]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: macos-26-intel
+    timeout-minutes: 27
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Compare release builds
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          bash scripts/motion.sh

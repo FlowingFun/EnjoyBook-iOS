@@ -113,7 +113,7 @@ private extension TopicShelf {
 }
 SWIFT
 # Synthetic, high-contrast covers test whether text bleeds through the dock.
-sed -i '' '/^        \.aspectRatio(0.71, contentMode: .fit)/a\
+sed -i '' '/^        \.accessibilityHidden(true)/i\
         .overlay { if ["navigation","shelf","selection","detail","library","filtered"].contains(ProcessInfo.processInfo.environment["SCREEN"] ?? "") { PreviewJacket(book: book) } }' EnjoyBook/Components/CoverImage.swift
 cat >> EnjoyBook/Components/CoverImage.swift <<'SWIFT'
 
@@ -141,7 +141,7 @@ SWIFT
 sed -i '' '/^struct LibraryView: View {/a\
     @State private var probe = UUID()
 /^            SearchHeader(library: true)/a\
-                .onAppear { GalleryNavigation.visit(probe) }' EnjoyBook/Views/LibraryView.swift
+                .onChange(of: store.tab, initial: true) { _, tab in if tab == 1 { GalleryNavigation.visit(probe) } }' EnjoyBook/Views/LibraryView.swift
 cat >> EnjoyBook/Views/MainTabView.swift <<'SWIFT'
 
 @MainActor enum GalleryNavigation {

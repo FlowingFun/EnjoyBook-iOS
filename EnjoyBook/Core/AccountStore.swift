@@ -121,7 +121,7 @@ final class AccountStore {
             let library = try await api.library(signedIn: user != nil, tag: tag)
             await pendingWrite?.value
             let pending: Pending?
-            if let user, let url = pendingURL(for: api, user: user) {
+            if let user, let url = Self.pendingURL(for: api, user: user) {
                 pending = await Task.detached(priority: .userInitiated) {
                     guard let data = try? Data(contentsOf: url) else { return nil as Pending? }
                     return try? JSONDecoder().decode(Pending.self, from: data)
@@ -209,13 +209,13 @@ final class AccountStore {
     }
     // Keep only unsent reader state, isolated by service and user. Never persist chapters.
     @ObservationIgnored private var pendingWrite: Task<Void, Never>?
-    private func pendingURL(for client: APIClient, user account: Account) -> URL? {
+    nonisolated private static func pendingURL(for client: APIClient, user account: Account) -> URL? {
         let key = Data(client.origin.utf8).base64EncodedString().replacingOccurrences(of: "/", with: "_")
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appending(path: "\(key)-\(account.uid).json")
     }
 
     private func persist() {
-        guard let account, let client, let url = pendingURL(for: client, user: account) else { return }
+        guard let account, let client else { return }
         let item = Pending(base: account, current: state)
         // Serialize atomic replacements. Superseded snapshots may be skipped before a write starts.
         let previous = pendingWrite
@@ -223,7 +223,10 @@ final class AccountStore {
         pendingWrite = Task { [weak self] in
             await previous?.value
             guard !Task.isCancelled else { return }
-            let saved = await Task.detached(priority: .utility) { Self.write(item, to: url) }.value
+            let saved = await Task.detached(priority: .utility) {
+                guard let url = Self.pendingURL(for: client, user: account) else { return false }
+                return Self.write(item, to: url)
+            }.value
             if !saved, !Task.isCancelled { self?.syncIssue = "本机暂存失败，正在尝试同步" }
         }
     }

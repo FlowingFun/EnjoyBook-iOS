@@ -6,26 +6,31 @@ struct CoverImage: View {
     let book: Book
 
     var body: some View {
-        CachedCover(url: store.client?.site.appending(path: book.cover)) { image in
-            image.resizable().scaledToFit()
-        } placeholder: {
-            ZStack {
-                LinearGradient(colors: [Color(rgb: 0xE4F4FB), Color(rgb: 0xB7DAF1)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                LinearGradient(colors: [.black.opacity(0.08), .white.opacity(0.2), .clear],
-                               startPoint: .leading, endPoint: .trailing)
-                    .frame(width: 6).frame(maxWidth: .infinity, alignment: .leading)
-                Text(book.t).font(.system(.caption, design: .serif)).foregroundStyle(Glacier.title).lineLimit(4).padding(6)
-            }
-        }
+        // Reserve a stable frame before decoding. Only the rounded shape casts
+        // a shadow, so a thumbnail arriving cannot change the grid row height.
+        RoundedRectangle(cornerRadius: 5).fill(.white)
         .aspectRatio(0.71, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 5))
         .shadow(color: .black.opacity(0.14), radius: 5, y: 3)
+        .overlay {
+            CachedCover(url: store.client?.site.appending(path: book.cover)) { image in
+                image.resizable().scaledToFit()
+            } placeholder: {
+                ZStack {
+                    LinearGradient(colors: [Color(rgb: 0xE4F4FB), Color(rgb: 0xB7DAF1)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    LinearGradient(colors: [.black.opacity(0.08), .white.opacity(0.2), .clear],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 6).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(book.t).font(.system(.caption, design: .serif)).foregroundStyle(Glacier.title).lineLimit(4).padding(6)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+        }
         .accessibilityHidden(true)
     }
 }
 
 struct BookGrid: View {
-    @Environment(AccountStore.self) private var store
     @Environment(\.horizontalSizeClass) private var width
     let books: [Book]
     var compact = false
@@ -37,29 +42,48 @@ struct BookGrid: View {
     var body: some View {
         LazyVGrid(columns: columns, spacing: 21) {
             ForEach(books) { book in
-                if let selection {
-                    let chosen = selection.wrappedValue.contains(book.i)
-                    Button {
-                        var ids = selection.wrappedValue
-                        if !ids.insert(book.i).inserted { ids.remove(book.i) }
-                        selection.wrappedValue = ids
-                    } label: {
-                        tile(book, chosen: chosen)
-                    }.buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : [])
-                } else {
-                    NavigationLink { BookDetail(book: book) } label: {
-                        tile(book, chosen: nil)
-                    }.buttonStyle(.plain)
-                    .contextMenu {
-                        Button(store.browsing.pos[book.i] == nil ? "开始阅读" : "继续阅读") { store.open(book) }
-                        ShelfButton(book: book)
-                    }
-                }
+                BookCell(book: book, selection: selection)
             }
         }
     }
+}
 
-    private func tile(_ book: Book, chosen: Bool?) -> some View {
+// Keep the lazy grid's ForEach at one child per book. A selection change
+// updates the checkmark without rebuilding the cover or its network task.
+private struct BookCell: View {
+    @Environment(AccountStore.self) private var store
+    let book: Book
+    let selection: Binding<Set<String>>?
+
+    var body: some View {
+        let progress = store.browsing.pos[book.i]?.pct
+        if let selection {
+            let chosen = selection.wrappedValue.contains(book.i)
+            Button {
+                var ids = selection.wrappedValue
+                if !ids.insert(book.i).inserted { ids.remove(book.i) }
+                selection.wrappedValue = ids
+            } label: {
+                BookTile(book: book, chosen: chosen, pct: progress).equatable()
+            }.buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : [])
+        } else {
+            NavigationLink { BookDetail(book: book) } label: {
+                BookTile(book: book, chosen: nil, pct: progress).equatable()
+            }.buttonStyle(.plain)
+            .contextMenu {
+                Button(store.browsing.pos[book.i] == nil ? "开始阅读" : "继续阅读") { store.open(book) }
+                ShelfButton(book: book)
+            }
+        }
+    }
+}
+
+private struct BookTile: View, Equatable {
+    let book: Book
+    let chosen: Bool?
+    let pct: Int?
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             CoverImage(book: book)
                 .overlay {
@@ -81,7 +105,7 @@ struct BookGrid: View {
                 .lineLimit(2).fixedSize(horizontal: false, vertical: true).foregroundStyle(Glacier.ink)
             HStack(spacing: 3) {
                 Text(book.a ?? book.sub ?? "佚名").lineLimit(1).minimumScaleFactor(0.88)
-                if let pct = store.browsing.pos[book.i]?.pct, pct > 0 {
+                if let pct, pct > 0 {
                     Spacer(minLength: 0)
                     Text(pct >= 100 ? "读完" : "\(pct)%")
                         .font(.system(size: 11, weight: .semibold).monospacedDigit())
@@ -167,7 +191,13 @@ struct BookDetail: View {
 private final class CoverCache {
     static let shared = CoverCache()
     private let images = NSCache<NSURL, UIImage>()
-    private var pending = [URL: Task<UIImage?, Never>]()
+    private final class Request {
+        var clients: [UUID: CheckedContinuation<UIImage?, Never>] = [:]
+        var worker: Task<Void, Never>?
+    }
+    private var pending: [URL: Request] = [:]
+    private var waiting: [URL] = []
+    private var running = 0
 
     private init() {
         images.totalCostLimit = 40 * 1024 * 1024
@@ -178,27 +208,68 @@ private final class CoverCache {
 
     func image(_ url: URL) async -> UIImage? {
         if let hit = cached(url) { return hit }
-        if let existing = pending[url] { return await existing.value }
-        let task = Task.detached(priority: .utility) { () -> UIImage? in
-            guard let (data, response) = try? await URLSession.shared.data(from: url),
-                  (response as? HTTPURLResponse)?.statusCode == 200,
-                  let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-            let options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceShouldCacheImmediately: true,
-                kCGImageSourceThumbnailMaxPixelSize: 480
-            ]
-            guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-            return UIImage(cgImage: cg)
+        guard !Task.isCancelled else { return nil }
+        let token = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if let request = pending[url] {
+                    request.clients[token] = continuation
+                } else {
+                    let request = Request()
+                    request.clients[token] = continuation
+                    pending[url] = request
+                    waiting.append(url)
+                    drain()
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in self.cancel(url, token) }
         }
-        pending[url] = task
-        let result = await task.value
-        pending[url] = nil
-        if let result, let cg = result.cgImage {
-            images.setObject(result, forKey: url as NSURL, cost: cg.bytesPerRow * cg.height)
+    }
+
+    private func cancel(_ url: URL, _ token: UUID) {
+        guard let request = pending[url], let client = request.clients.removeValue(forKey: token) else { return }
+        client.resume(returning: nil)
+        if request.clients.isEmpty {
+            pending[url] = nil
+            if let worker = request.worker { worker.cancel() }
+            else { waiting.removeAll { $0 == url } }
         }
-        return result
+    }
+
+    private func drain() {
+        while running < 5, !waiting.isEmpty {
+            let url = waiting.removeFirst()
+            guard let request = pending[url] else { continue }
+            running += 1
+            request.worker = Task {
+                let image = await Self.decode(url)
+                running -= 1
+                if pending[url] === request {
+                    pending[url] = nil
+                    if let image, let cg = image.cgImage {
+                        images.setObject(image, forKey: url as NSURL, cost: cg.bytesPerRow * cg.height)
+                    }
+                    for client in request.clients.values { client.resume(returning: image) }
+                }
+                drain()
+            }
+        }
+    }
+
+    // The nonisolated async function performs ImageIO work off the main actor.
+    private nonisolated static func decode(_ url: URL) async -> UIImage? {
+        guard !Task.isCancelled, let (data, response) = try? await URLSession.shared.data(from: url),
+              !Task.isCancelled, (response as? HTTPURLResponse)?.statusCode == 200,
+              let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: 480
+        ]
+        guard !Task.isCancelled, let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg)
     }
 }
 
@@ -218,7 +289,7 @@ struct CachedCover<Content: View, Placeholder: View>: View {
         .task(id: url) {
             guard let url, image == nil else { return }
             // Skip cells already off screen during a fast fling.
-            do { try await Task.sleep(for: .milliseconds(35)) } catch { return }
+            do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
             if let value = await CoverCache.shared.image(url), !Task.isCancelled {
                 loaded = (url, value)
             }

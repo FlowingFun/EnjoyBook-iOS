@@ -117,7 +117,7 @@ extension View {
 // Construct each independent TextKit stack on one worker thread. Only immutable
 // attributed content and integer ranges leave that worker, never the layout manager.
 final class Pages: @unchecked Sendable {
-    @MainActor private var slices: [Int: NSAttributedString] = [:]
+    private let slices = NSCache<NSNumber, NSAttributedString>()
     private(set) var text = NSAttributedString(string: "")
     private(set) var ranges: [NSRange] = []
     private(set) var starts: [Double] = []
@@ -206,12 +206,18 @@ final class Pages: @unchecked Sendable {
             ranges.append(range)
             offset = NSMaxRange(range)
         }
+        // Chapter boundaries are prepared on the layout worker before a swipe.
+        slices.countLimit = 9
+        if !paper.scrolling && !Task.isCancelled {
+            for i in ranges.indices.prefix(2) { _ = slice(i) }
+            for i in ranges.indices.suffix(2) { _ = slice(i) }
+        }
     }
 
     // A page may begin halfway through a paragraph. Do not indent that line again.
-    @MainActor func slice(_ page: Int) -> NSAttributedString {
-        if let cached = slices[page] { return cached }
-        if slices.count >= 5 { slices = slices.filter { abs($0.key - page) <= 2 } }
+    func slice(_ page: Int) -> NSAttributedString {
+        let key = NSNumber(value: page)
+        if let cached = slices.object(forKey: key) { return cached }
         let range = ranges[page]
         let result = NSMutableAttributedString(attributedString: text.attributedSubstring(from: range))
         if range.location > 0, (text.string as NSString).character(at: range.location - 1) != 10,
@@ -221,8 +227,9 @@ final class Pages: @unchecked Sendable {
             let first = (result.string as NSString).paragraphRange(for: NSRange(location: 0, length: 0))
             result.addAttribute(.paragraphStyle, value: adjusted, range: first)
         }
-        slices[page] = result
-        return result
+        let immutable = NSAttributedString(attributedString: result)
+        slices.setObject(immutable, forKey: key)
+        return immutable
     }
 
     func index(at ratio: Double) -> Int {
@@ -245,48 +252,89 @@ struct PageSpread: View {
     let margin: CGFloat
     let selected: (String) -> Void
     let turn: (Int) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var translation: CGFloat = 0
     @State private var selecting = false
 
-    private var width: CGFloat { pages.size.width + 2 * margin }
-    private var displacement: CGFloat {
-        if paper.eink || reduceMotion || selecting { return 0 }
-        return min(width, max(-width, translation))
-    }
-    // Keep the same text view when a neighbor becomes the current page,
-    // including adjacent chapters whose local page numbers both equal zero.
-    private struct Leaf: Identifiable {
+    fileprivate struct Leaf: Identifiable {
         struct ID: Hashable {
             let layout: ObjectIdentifier
             let index: Int
         }
-        let layout: Pages
-        let index: Int
+        let id: ID
         let offset: Int
-        var id: ID { ID(layout: ObjectIdentifier(layout), index: index) }
+        let content: PageView
     }
 
-    private var current: Leaf { Leaf(layout: pages, index: page, offset: 0) }
+    private func makeLeaf(_ layout: Pages, _ index: Int, _ offset: Int) -> Leaf {
+        let content = PageView(viewport: pages.size, text: layout.slice(index), scroll: false, ratio: 0,
+                               position: { _ in }, selected: { text in
+            if offset == 0 {
+                selecting = !text.isEmpty
+                if selecting { selected(text) }
+            }
+        }, turn: { value in turn(focus ? value : 0) })
+        return Leaf(id: .init(layout: ObjectIdentifier(layout), index: index), offset: offset, content: content)
+    }
+
     private var neighbors: [Leaf] {
-        if paper.eink { return [current] }
-        var leaves = [current]
+        var leaves = [makeLeaf(pages, page, 0)]
+        if paper.eink { return leaves }
         if page > 0 {
-            leaves.insert(Leaf(layout: pages, index: page - 1, offset: -1), at: 0)
+            leaves.insert(makeLeaf(pages, page - 1, -1), at: 0)
         } else if let previous, let last = previous.ranges.indices.last {
-            leaves.insert(Leaf(layout: previous, index: last, offset: -1), at: 0)
+            leaves.insert(makeLeaf(previous, last, -1), at: 0)
         }
         if page + 1 < pages.ranges.count {
-            leaves.append(Leaf(layout: pages, index: page + 1, offset: 1))
+            leaves.append(makeLeaf(pages, page + 1, 1))
         } else if let next, !next.ranges.isEmpty {
-            leaves.append(Leaf(layout: next, index: 0, offset: 1))
+            leaves.append(makeLeaf(next, 0, 1))
         }
         return leaves
+    }
+
+    var body: some View {
+        let id = Leaf.ID(layout: ObjectIdentifier(pages), index: page)
+        PageMotion(neighbors: neighbors, current: id, size: pages.size, enteringBackwards: enteringBackwards,
+                   focus: focus, selecting: selecting, paper: paper, texture: texture, margin: margin, turn: turn)
+            .task(id: id, priority: .utility) {
+                // Prepare the pages just outside the visible stack. Fast consecutive
+                // turns cancel superseded work, and the cache remains bounded.
+                do { try await Task.sleep(for: .milliseconds(32)) } catch { return }
+                let layout = pages, anchor = page, distance = paper.eink ? 1 : 2
+                await Task.detached(priority: .utility) {
+                    for index in [anchor + distance, anchor - distance] where layout.ranges.indices.contains(index) {
+                        _ = layout.slice(index)
+                    }
+                }.value
+            }
+    }
+}
+
+// Only this layer observes continuous finger motion. Text, selection handlers
+// and page identities are constructed by PageSpread outside the gesture loop.
+private struct PageMotion: View {
+    typealias Leaf = PageSpread.Leaf
+    let neighbors: [Leaf]
+    let current: Leaf.ID
+    let size: CGSize
+    let enteringBackwards: Bool
+    let focus: Bool
+    let selecting: Bool
+    let paper: Paper
+    let texture: Int
+    let margin: CGFloat
+    let turn: (Int) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var translation: CGFloat = 0
+
+    private var width: CGFloat { size.width + 2 * margin }
+    private var displacement: CGFloat {
+        if paper.eink || reduceMotion || selecting { return 0 }
+        return min(width, max(-width, translation))
     }
     private func position(_ leaf: Leaf) -> CGFloat {
         if leaf.offset < 0 { return -width + max(0, displacement) }
         if leaf.offset > 0 { return 0 }
-        if page + 1 == pages.ranges.count && next == nil { return 0 }
+        if neighbors.last?.offset != 1 { return 0 }
         return min(0, displacement)
     }
     private func insertion(_ leaf: Leaf) -> AnyTransition {
@@ -299,14 +347,8 @@ struct PageSpread: View {
     var body: some View {
         ZStack {
             ForEach(neighbors) { leaf in
-                PageView(viewport: pages.size, text: leaf.layout.slice(leaf.index), scroll: false, ratio: 0,
-                         position: { _ in }, selected: { text in
-                             if leaf.offset == 0 {
-                                 selecting = !text.isEmpty
-                                 if selecting { selected(text) }
-                             }
-                         }, turn: { value in turn(focus ? value : 0) })
-                    .frame(width: pages.size.width, height: pages.size.height)
+                leaf.content
+                    .frame(width: size.width, height: size.height)
                     .clipped()
                     .padding(.horizontal, margin)
                     .contentShape(Rectangle())
@@ -323,7 +365,7 @@ struct PageSpread: View {
                     .transition(insertion(leaf))
             }
         }
-        .frame(width: width, height: pages.size.height)
+        .frame(width: width, height: size.height)
         .clipped()
         .contentShape(Rectangle())
         .overlay {
@@ -337,7 +379,7 @@ struct PageSpread: View {
         }
         .simultaneousGesture(DragGesture(minimumDistance: 12)
             .updating($translation) { value, state, _ in
-                if !selecting && abs(value.translation.width) > abs(value.translation.height) {
+                if !paper.eink && !reduceMotion && !selecting && abs(value.translation.width) > abs(value.translation.height) {
                     state = value.translation.width
                 }
             }
@@ -348,7 +390,7 @@ struct PageSpread: View {
                 guard abs(distance) > width * 0.22 || abs(projected) > width * 0.35 else { return }
                 turn(distance < 0 ? 1 : -1)
             })
-        .animation(paper.eink || reduceMotion ? nil : .easeOut(duration: 0.22), value: current.id)
+        .animation(paper.eink || reduceMotion ? nil : .easeOut(duration: 0.22), value: current)
         .animation(paper.eink || reduceMotion || translation != 0 ? nil : .easeOut(duration: 0.16), value: translation == 0)
         .accessibilityScrollAction { edge in
             if edge == .leading || edge == .trailing { turn(edge == .trailing ? 1 : -1) }

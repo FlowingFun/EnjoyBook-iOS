@@ -242,6 +242,7 @@ struct ShelfView: View {
             selected.formIntersection(store.browsing.shelf)
             if books.isEmpty { endSelection() }
         }
+        .onChange(of: store.tab) { _, tab in if tab != 2 && choosing { endSelection() } }
         .onDisappear { endSelection() }
     }
 

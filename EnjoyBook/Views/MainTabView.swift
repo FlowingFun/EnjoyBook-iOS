@@ -11,14 +11,9 @@ struct MainTabView: View {
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(.regularMaterial, in: Capsule())
             }
-            TabView(selection: $model.tab) {
-                root(HomeView()).tag(0)
-                root(LibraryView()).id(store.libraryRoute).tag(1)
-                root(ShelfView()).id(store.shelfRoute).tag(2)
-                root(SettingsView()).id(store.profileRoute).tag(3)
-            }
-            .id(store.navigationSession)
-            .safeAreaInset(edge: .bottom, spacing: 0) { BookDock() }
+            TabRoots()
+                .id(store.navigationSession)
+                .safeAreaInset(edge: .bottom, spacing: 0) { BookDock() }
         }
         .background(Glacier.background.ignoresSafeArea())
         .scrollIndicators(.hidden)
@@ -42,28 +37,64 @@ struct MainTabView: View {
             if let client = store.client { ReaderView(reading: reading, api: client).scrollIndicators(.hidden) }
         }
     }
+}
 
-    private func root<Content: View>(_ content: Content) -> some View {
-        NavigationStack {
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .foregroundStyle(Glacier.ink)
-                .background(Glacier.background.ignoresSafeArea())
-                .toolbar(.hidden, for: .navigationBar)
+// Mount each navigation stack on first use. Returning to a tab changes only
+// visibility, without detaching its scroll view or restarting image tasks.
+private struct TabRoots: View {
+    @Environment(AccountStore.self) private var store
+    @State private var visited: Set<Int> = []
+
+    var body: some View {
+        let current = store.tab
+        ZStack {
+            root(0, current) { HomeView() }
+            root(1, current) { LibraryView() }.id(store.libraryRoute)
+            root(2, current) { ShelfView() }.id(store.shelfRoute)
+            root(3, current) { SettingsView() }.id(store.profileRoute)
         }
-        .toolbar(.hidden, for: .tabBar)
+        .task(id: store.catalog.books.isEmpty) {
+            // Use the launch screen's idle interval for the most common first switch.
+            guard !store.catalog.books.isEmpty, current == 0 else { return }
+            do { try await Task.sleep(for: .milliseconds(260)) } catch { return }
+            if store.tab == 0 && !visited.contains(1) { visited.insert(1) }
+        }
+        .onChange(of: current, initial: true) { old, new in
+            if old != new {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            }
+            if !visited.contains(new) { visited.insert(new) }
+        }
+    }
+
+    @ViewBuilder private func root<Content: View>(_ index: Int, _ current: Int,
+                                                @ViewBuilder content: () -> Content) -> some View {
+        if current == index || visited.contains(index) {
+            NavigationStack {
+                content()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .foregroundStyle(Glacier.ink)
+                    .background(Glacier.background.ignoresSafeArea())
+                    .toolbar(.hidden, for: .navigationBar)
+            }
+            .opacity(current == index ? 1 : 0)
+            .allowsHitTesting(current == index)
+            .accessibilityHidden(current != index)
+            .transition(.identity)
+        }
     }
 }
 
 private struct BookDock: View {
     @Environment(AccountStore.self) private var store
-    private let items = [("book-open", "阅读"), ("layout-grid", "书库"), ("library", "书架"), ("user-round", "我")]
+    fileprivate static let items = [("book-open", "阅读"), ("layout-grid", "书库"), ("library", "书架"), ("user-round", "我")]
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var dragX: CGFloat?
 
     var body: some View {
         GeometryReader { proxy in
+            let items = Self.items
             let width = proxy.size.width / CGFloat(items.count)
             let x = min(max(dragX ?? (CGFloat(store.tab) + 0.5) * width, width / 2), proxy.size.width - width / 2)
             let preview = min(items.count - 1, Int(x / max(1, width)))
@@ -75,17 +106,7 @@ private struct BookDock: View {
                     .scaleEffect(dragX == nil || reduceMotion ? 1 : 1.09)
                     .offset(x: x - width / 2)
                     .animation(reduceMotion || dragX != nil ? nil : .spring(duration: 0.22, bounce: 0.08), value: x)
-                HStack(spacing: 0) {
-                    ForEach(items.indices, id: \.self) { i in
-                        let active = preview == i
-                        Button { store.select(i) } label: {
-                            DockLabel(icon: items[i].0, title: items[i].1, active: active)
-                                .equatable()
-                                .frame(width: width, height: 54)
-                                .contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityAddTraits(store.tab == i ? .isSelected : [])
-                    }
-                }
+                DockButtons(width: width, preview: preview, selection: store.tab).equatable()
             }
             .contentShape(Capsule())
             .highPriorityGesture(DragGesture(minimumDistance: 8)
@@ -98,7 +119,7 @@ private struct BookDock: View {
                 })
         }
         .frame(height: 54).padding(4).frame(maxWidth: 480)
-        .liquid(Capsule())
+        .background { Color.clear.liquid(Capsule()) }
         .background(.white.opacity(0.65), in: Capsule())
         .overlay(Capsule().strokeBorder(.white.opacity(0.7), lineWidth: 0.7))
         .sensoryFeedback(.selection, trigger: store.tab)
@@ -107,6 +128,31 @@ private struct BookDock: View {
             LinearGradient(colors: [.clear, Color(rgb: 0xF6F7F8).opacity(0.65), Color(rgb: 0xFAFAFB)],
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea(edges: .bottom).allowsHitTesting(false)
+        }
+    }
+}
+
+private struct DockButtons: View, Equatable {
+    @Environment(AccountStore.self) private var store
+    let width: CGFloat
+    let preview: Int
+    let selection: Int
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.width == rhs.width && lhs.preview == rhs.preview && lhs.selection == rhs.selection
+    }
+
+    var body: some View {
+        let items = BookDock.items
+        HStack(spacing: 0) {
+            ForEach(items.indices, id: \.self) { i in
+                Button { store.select(i) } label: {
+                    DockLabel(icon: items[i].0, title: items[i].1, active: preview == i)
+                        .equatable()
+                        .frame(width: width, height: 54)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityAddTraits(selection == i ? .isSelected : [])
+            }
         }
     }
 }

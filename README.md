@@ -13,14 +13,14 @@ SwiftUI、TextKit 和 URLSession 实现的 iPhone / iPad 客户端，支持 iOS 
 
 ```sh
 ./scripts/test.sh
-./scripts/build-ipa.sh 1.0.18 1
+./scripts/build-ipa.sh 1.0.19 1
 ```
 
 产物为 `build/EnjoyBook.ipa`，安装前需自行签名。通过应用源分发的版本自动连接内置服务，启动页至少显示 1 秒。无预设的通用构建才需要输入 HTTPS 服务根地址或带 `/enjoy-book/` 的地址。可选构建变量 `ENJOYBOOK_API_BASE_URL` 会写入安装包，公开构建请留空。切换服务器前先退出当前账号。
 
 ## GitHub Actions
 
-推送到 `codex/**` 分支可验证编译并下载 14 天内保留的构建产物。推送到 `main` 或在该分支手动运行 Build Unsigned iOS IPA 还会发布 GitHub Release。版本号默认 1.0.18，构建号默认使用 Actions 运行编号。同一版本会覆盖对应 Release 中的 IPA。发布新版本时同步更新工作流默认值和工程的 MARKETING_VERSION。
+推送到 `codex/**` 分支可验证编译并下载 14 天内保留的构建产物。推送到 `main` 或在该分支手动运行 Build Unsigned iOS IPA 还会发布 GitHub Release。版本号默认 1.0.19，构建号默认使用 Actions 运行编号。同一版本会覆盖对应 Release 中的 IPA。发布新版本时同步更新工作流默认值和工程的 MARKETING_VERSION。
 
 应用内检查更新读取服务地址下的 `ios/source.json`。本仓库只包含客户端、合成测试数据与构建配置。
 
@@ -42,3 +42,7 @@ SwiftUI、TextKit 和 URLSession 实现的 iPhone / iPad 客户端，支持 iOS 
 - 适配 ProMotion 的 iPhone 允许系统调度高刷新率。实机帧时间应使用 Instruments 的 Animation Hitches 检查。
 - 普通分页模式在章节边界沿用同一组纸页和滑动动画。模拟器的 `readBack` 从第二章回到第一章末页。三个跨章场景都会检查动画插值，系统减弱动态效果和墨水屏模式仍使用直接切换。
 - `scripts/check-contrast.py` 读取源码中的配色，检查常用文字在静态背景上的对比度至少为 4.5∶1。透明材质、封面图片与系统控件需要结合模拟器截图检查。主分支按应用界面和阅读器两组生成截图，覆盖直接夜读、面板内切换、深海纹理、目录、进度、排版、笔记和错误状态。
+
+## 流畅度复测
+
+在装有 Xcode 和 iOS 模拟器的 Mac 上执行 `bash scripts/motion.sh <对照提交>`。测试将对照版本和当前 HEAD 临时编译为独立的 Release 模拟器应用，使用合成书目、封面和章节，在同一模拟器按交错顺序各测两次。合成资源和采样代码仅存在于临时构建。输出包括 12 次切换、连续滚动、18 次翻页期间 CADisplayLink 的回调间隔与切换后的滚动位置偏差。模拟器回调受宿主机调度影响，真机掉帧需用 Instruments 另测。
