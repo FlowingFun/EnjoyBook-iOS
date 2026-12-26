@@ -1,10 +1,10 @@
 # 海盐阅读 · EnjoyBook iOS
 
-SwiftUI、TextKit 和 URLSession 实现的 iPhone / iPad 客户端，支持 iOS 17 及以上。单一 App Target，无第三方依赖。iOS 26 的阅读工具栏使用系统 Liquid Glass。
+SwiftUI、TextKit 和 URLSession 实现的 iPhone / iPad 客户端，支持 iOS 17 及以上。单一 App Target，无第三方依赖。iOS 26 的悬浮工具栏、搜索、筛选和底栏使用系统 Liquid Glass。
 
 - 游客浏览、书单、分类、作者与书名搜索，支持邀请注册。
 - 登录后按章阅读文字书，按页查看绘本。支持分页、滚动、选文摘录、双指缩放、夜间纸色和字号调整。
-- 自动同步书架、书签、笔记、阅读时长和进度。未提交的记录按服务和用户隔离暂存。排版设置保存在设备上。
+- 自动同步书架、书签、笔记、阅读时长和进度。未提交的记录按服务和用户隔离暂存。文字排版、阅读模式、纸色、纹理和头像与网页共用账号偏好。
 - 通过系统 Cookie 存储保持会话。阅读需要联网，正文不会写入本地书库。
 
 ## 构建
@@ -25,3 +25,7 @@ SwiftUI、TextKit 和 URLSession 实现的 iPhone / iPad 客户端，支持 iOS 
 应用内检查更新读取服务地址下的 `ios/source.json`。本仓库只包含客户端、合成测试数据与构建配置。
 
 导航、登录和阅读工具沿用 Web 版 Lucide 图标。见 [图标许可](EnjoyBook/Lucide-LICENSE.txt)。
+
+正文由 TextKit 按实际可用宽高分页。拖动翻页时可以预览相邻页，轻点中间区域显示或隐藏操作栏。开启减弱动态效果后取消滑动动画。内置宋体沿用网页的 Noto Serif CJK SC 字符子集，见 [字体许可](EnjoyBook/OFL.txt)。
+
+在安装了 iOS 模拟器的 Mac 上运行 `bash scripts/simulator.sh` 可生成合成数据的页面截图，检查小屏、常用手机和横屏下的正文尺寸、页间连续性与字体加载。预览脚本仅修改临时构建目录。

@@ -135,6 +135,87 @@ struct Pages {
     }
 }
 
+// Keep adjacent pages laid out during the gesture. The page underneath stays
+// in place while the leading sheet and its edge shadow travel with the finger.
+struct PageSpread: View {
+    let pages: Pages
+    let page: Int
+    let focus: Bool
+    let background: Color
+    let texture: Int
+    let night: Bool
+    let margin: CGFloat
+    let selected: (String) -> Void
+    let turn: (Int) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var translation: CGFloat = 0
+    @State private var selecting = false
+
+    private var width: CGFloat { pages.size.width + 2 * margin }
+    private var displacement: CGFloat {
+        if reduceMotion || selecting { return 0 }
+        return min(width, max(-width, translation))
+    }
+    private func position(_ i: Int) -> CGFloat {
+        if i < page { return -width + max(0, displacement) }
+        if i > page { return 0 }
+        if page + 1 == pages.ranges.count { return min(0, displacement * 0.12) }
+        return min(0, displacement)
+    }
+    private var neighbors: Range<Int> {
+        max(0, page - 1)..<min(pages.ranges.count, page + 2)
+    }
+    var body: some View {
+        ZStack {
+            ForEach(neighbors, id: \.self) { i in
+                PageView(viewport: pages.size, text: pages.slice(i), scroll: false, ratio: 0,
+                         position: { _ in }, selected: { text in
+                             if i == page {
+                                 selecting = !text.isEmpty
+                                 if selecting { selected(text) }
+                             }
+                         }, turn: { value in turn(focus ? value : 0) })
+                    .frame(width: pages.size.width, height: pages.size.height)
+                    .clipped()
+                    .padding(.horizontal, margin)
+                    .contentShape(Rectangle())
+                    .background(background.overlay(PaperTexture(pattern: texture, night: night)))
+                    .overlay(alignment: .trailing) {
+                        LinearGradient(colors: [.black.opacity(0.15), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: 24).offset(x: 24).allowsHitTesting(false)
+                            .opacity(abs(position(i)) < width ? 1 : 0)
+                    }
+                    .allowsHitTesting(i == page)
+                    .accessibilityHidden(i != page)
+                    .offset(x: position(i))
+                    .zIndex(-Double(i))
+                    .transition(.identity)
+            }
+        }
+        .frame(width: width, height: pages.size.height)
+        .clipped()
+        .contentShape(Rectangle())
+        .simultaneousGesture(DragGesture(minimumDistance: 12)
+            .updating($translation) { value, state, _ in
+                if !selecting && abs(value.translation.width) > abs(value.translation.height) {
+                    state = value.translation.width
+                }
+            }
+            .onEnded { value in
+                guard !selecting, abs(value.translation.width) > abs(value.translation.height) else { return }
+                let distance = value.translation.width
+                let projected = value.predictedEndTranslation.width
+                guard abs(distance) > width * 0.22 || abs(projected) > width * 0.35 else { return }
+                turn(distance < 0 ? 1 : -1)
+            })
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: page)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: translation == 0)
+        .accessibilityScrollAction { edge in
+            if edge == .leading || edge == .trailing { turn(edge == .trailing ? 1 : -1) }
+        }
+    }
+}
+
 struct PageView: UIViewRepresentable {
     let viewport: CGSize
     let text: NSAttributedString
@@ -153,7 +234,7 @@ struct PageView: UIViewRepresentable {
         view.textContainer.lineFragmentPadding = 0
         view.contentInsetAdjustmentBehavior = .never
         view.delegate = context.coordinator
-        for direction: UISwipeGestureRecognizer.Direction in [.left, .right] {
+        for direction: UISwipeGestureRecognizer.Direction in [.left, .right] where scroll {
             let gesture = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.swipe))
             gesture.direction = direction
             view.addGestureRecognizer(gesture)
@@ -173,6 +254,7 @@ struct PageView: UIViewRepresentable {
         context.coordinator.parent = self
         guard view.attributedText != text || view.isScrollEnabled != scroll else { return }
         view.isScrollEnabled = scroll
+        view.showsVerticalScrollIndicator = scroll
         view.attributedText = text
         view.setContentOffset(.zero, animated: false)
         if scroll {
@@ -187,7 +269,7 @@ struct PageView: UIViewRepresentable {
         var parent: PageView
         init(_ parent: PageView) { self.parent = parent }
         @objc func swipe(_ gesture: UISwipeGestureRecognizer) {
-            guard let view = gesture.view as? UITextView, view.selectedRange.length == 0 else { return }
+            guard parent.scroll, let view = gesture.view as? UITextView, view.selectedRange.length == 0 else { return }
             parent.turn(gesture.direction == .left ? 1 : -1)
         }
         @objc func tap(_ gesture: UITapGestureRecognizer) {
@@ -196,7 +278,10 @@ struct PageView: UIViewRepresentable {
             parent.turn(x < 0.28 ? -1 : x > 0.65 ? 1 : 0)
         }
         func textViewDidChangeSelection(_ textView: UITextView) {
-            guard let range = textView.selectedTextRange, !range.isEmpty else { return }
+            guard let range = textView.selectedTextRange, !range.isEmpty else {
+                Task { @MainActor in parent.selected("") }
+                return
+            }
             let value = textView.text(in: range) ?? ""
             Task { @MainActor in parent.selected(String(value.prefix(4000))) }
         }

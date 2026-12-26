@@ -57,8 +57,36 @@ extension ReaderView {
         layout()
         try? await Task.sleep(for: .milliseconds(600))
         if mode == "read" {
+            for viewport in [CGSize(width: 280, height: 418), CGSize(width: 353, height: 678),
+                             CGSize(width: 390, height: 776), CGSize(width: 724, height: 270)] {
+                guard let content else { preconditionFailure("No sample chapter") }
+                let result = Pages(content, images: [:], paper: paper, size: viewport)
+                precondition(result.ranges.first?.location == 0 && result.ranges.last.map { NSMaxRange($0) } == result.text.length)
+                for i in result.ranges.indices {
+                    let test = UITextView(usingTextLayoutManager: false)
+                    test.frame = CGRect(origin: .zero, size: viewport)
+                    test.isScrollEnabled = false
+                    test.textContainerInset = .zero
+                    test.textContainer.lineFragmentPadding = 0
+                    test.attributedText = result.slice(i)
+                    test.layoutIfNeeded()
+                    test.layoutManager.ensureLayout(for: test.textContainer)
+                    let box = test.layoutManager.usedRect(for: test.textContainer)
+                    precondition(box.width <= viewport.width + 1 && box.height <= viewport.height + 1,
+                                 "Page text exceeds viewport")
+                }
+            }
             precondition(UIFont(name: "NotoSerifCJKsc-Regular", size: 19) != nil)
             precondition(pages.ranges.count >= 2)
+            if let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first {
+                func checkBounds(_ view: UIView) {
+                    if let textView = view as? UITextView, !textView.text.isEmpty {
+                        precondition(abs(textView.bounds.width - size.width) <= 1, "Unexpected page width")
+                    }
+                    for child in view.subviews { checkBounds(child) }
+                }
+                checkBounds(window)
+            }
             precondition(pages.ranges.last.map { NSMaxRange($0) } == pages.text.length)
             var previous = 0
             for range in pages.ranges {
@@ -122,7 +150,7 @@ xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" DerivedData/Build/Products/Debug-iphonesimulator/EnjoyBook.app
 for page in home library profile read read2 readMenu readType readTheme readPatterns readJump login shelf launch register detail search empty recent topics charts collection authors notes rank readTOC readNotes readEditor selection avatar admin; do
     SIMCTL_CHILD_SCREEN="$page" xcrun simctl launch --terminate-running-process "$udid" app.enjoybook.ios
-    if [[ "$page" == home ]]; then sleep 12; else sleep 5; fi
+    if [[ "$page" == home || "$page" == read ]]; then sleep 12; else sleep 5; fi
     xcrun simctl io "$udid" screenshot "screens/$page.png"
     # Keep a small preview available in the build log if the artifact host is blocked.
     sips -Z 852 -s format jpeg -s formatOptions 85 "screens/$page.png" --out preview.jpg >/dev/null

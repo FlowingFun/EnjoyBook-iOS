@@ -85,14 +85,19 @@ struct ReaderView: View {
                     else if let plate {
                         PlateView(image: plate, size: geometry.size, turn: turn).id(zoomReset)
                     } else if pages.ranges.indices.contains(page) {
-                        PageView(viewport: geometry.size, text: scroll ? pages.text : pages.slice(page),
-                                 scroll: scroll, ratio: ratio, position: { ratio = $0; save() },
-                                 selected: { quote = $0 }, turn: { direction in
-                                     if focus { turn(direction) } else { toggleControls() }
-                                 })
-                            .frame(width: geometry.size.width, height: geometry.size.height)
-                            .clipped()
-                            .id(ch)
+                        if scroll {
+                            PageView(viewport: geometry.size, text: pages.text, scroll: true, ratio: ratio,
+                                     position: { ratio = $0; save() },
+                                     selected: { if !$0.isEmpty { quote = $0 } },
+                                     turn: { if focus { turn($0) } else { toggleControls() } })
+                                .frame(width: geometry.size.width, height: geometry.size.height)
+                                .clipped().id(ch)
+                        } else {
+                            PageSpread(pages: pages, page: page, focus: focus, background: paper.background,
+                                       texture: texture, night: paper.night, margin: margin,
+                                       selected: { quote = $0 }, turn: turn)
+                                .id(ch)
+                        }
                     }
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
@@ -522,6 +527,7 @@ struct ReaderView: View {
     private func turn(_ delta: Int) {
         guard !loading else { return }
         if delta == 0 { toggleControls(); return }
+        focus = true
         quote = ""
         if !book.isAlbum && !scroll && pages.ranges.indices.contains(page + delta) {
             page += delta
