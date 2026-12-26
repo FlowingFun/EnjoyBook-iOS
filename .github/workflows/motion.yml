@@ -7,15 +7,15 @@ permissions:
   contents: read
 jobs:
   compare:
-    runs-on: macos-26-intel
-    timeout-minutes: 27
+    runs-on: macos-26
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - name: Compare release builds
         run: |
           XCODE_APP=$(ls -d /Applications/Xcode*.app | sort -V | tail -n 1)
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
-          bash scripts/motion.sh
+          bash scripts/motion.sh v1.0.18
