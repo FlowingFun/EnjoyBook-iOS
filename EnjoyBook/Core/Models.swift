@@ -1,0 +1,213 @@
+import Foundation
+
+struct Catalog: Decodable {
+    let books: [Book]
+    let collections: [CollectionInfo]?
+}
+
+struct CollectionInfo: Decodable, Identifiable {
+    struct Entry: Decodable { let i: String }
+    let slug, title: String
+    let items: [Entry]
+    var id: String { slug }
+}
+
+struct Book: Decodable, Identifiable, Hashable {
+    let i, t: String
+    let a, cat, sub, summary, edition, lang: String?
+    let tags: [String]?
+    let rank, pages, added, revision, previousPages: Int?
+    var id: String { i }
+    var cover: String { "covers18/" + (rank.map { "r\($0)" } ?? "b\(i)") + ".jpg" }
+    var isAlbum: Bool { (pages ?? 0) > 0 }
+}
+
+struct ChapterInfo: Decodable {
+    let heading, label: String
+    let offset, n: Int
+    let toc, bodyStart: Int?
+}
+
+struct Illustration: Decodable {
+    let line: Int
+    let path, base64: String?
+    init(from decoder: Decoder) throws {
+        var row = try decoder.unkeyedContainer()
+        line = try row.decode(Int.self)
+        _ = try row.decode(JSON.self)
+        _ = try row.decode(JSON.self)
+        path = try row.decodeIfPresent(String.self)
+        base64 = try row.decodeIfPresent(String.self)
+    }
+}
+
+struct Chapter: Decodable {
+    let ch: Int
+    let heading: String
+    let body: [String]
+    let images: [Illustration]?
+}
+
+struct Contents: Decodable {
+    struct Migration: Decodable {
+        let kind: String?
+        let join, legacySpans: [[Int]]?
+        let restored25273: Double?
+    }
+    let chapters: [ChapterInfo]
+    let chapter: Chapter
+    let migration: Migration?
+}
+
+// Retain nested browser preferences, including fields unknown to this client.
+enum JSON: Sendable, Codable, Equatable {
+    case object([String: JSON]), array([JSON]), string(String), number(Double), bool(Bool), null
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let x = try? c.decode(String.self) { self = .string(x) }
+        else if let x = try? c.decode(Bool.self) { self = .bool(x) }
+        else if let x = try? c.decode(Double.self) { self = .number(x) }
+        else if let x = try? c.decode([JSON].self) { self = .array(x) }
+        else { self = .object(try c.decode([String: JSON].self)) }
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .object(let x): try c.encode(x)
+        case .array(let x): try c.encode(x)
+        case .string(let x): try c.encode(x)
+        case .number(let x): try c.encode(x)
+        case .bool(let x): try c.encode(x)
+        case .null: try c.encodeNil()
+        }
+    }
+}
+
+struct Mark: Codable, Hashable {
+    var ch: Int
+    var r: Double
+    var joined: Bool?
+    var toc, pct, at: Int?
+    var i, heading, text, quote: String?
+    var pin: Bool?
+}
+
+struct ReaderState: Sendable, Codable, Equatable {
+    var shelf: [String] = []
+    var pos: [String: Mark] = [:]
+    var notes: [Mark] = []
+    var days: [String: Int] = [:]
+    var time = 0
+    var prefs: [String: JSON] = [:]
+
+    init() {}
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // A new account has an empty document. Reject malformed partial saves.
+        if c.allKeys.isEmpty { return }
+        shelf = try c.decode([String].self, forKey: .shelf)
+        pos = try c.decode([String: Mark].self, forKey: .pos)
+        notes = try c.decode([Mark].self, forKey: .notes)
+        days = try c.decode([String: Int].self, forKey: .days)
+        time = try c.decode(Int.self, forKey: .time)
+        prefs = try c.decode([String: JSON].self, forKey: .prefs)
+    }
+
+    func merged(over remote: Self, since base: Self) -> Self {
+        func reconcile<T: Hashable>(_ prior: [T], _ local: [T], _ other: [T]) -> [T] {
+            let old = Set(prior), incoming = Set(other)
+            var seen = Set<T>()
+            return (local.filter { !old.contains($0) || incoming.contains($0) } +
+                    other.filter { !old.contains($0) }).filter { seen.insert($0).inserted }
+        }
+        var result = remote
+        result.shelf = reconcile(base.shelf, shelf, remote.shelf)
+        result.notes = reconcile(base.notes, notes, remote.notes)
+        for (key, mark) in pos where mark != base.pos[key] && (mark.at ?? 0) >= (remote.pos[key]?.at ?? 0) {
+            result.pos[key] = mark
+        }
+        result.time += max(0, time - base.time)
+        for (day, value) in days {
+            result.days[day, default: 0] += max(0, value - (base.days[day] ?? 0))
+        }
+        for (key, value) in prefs where value != base.prefs[key] { result.prefs[key] = value }
+        return result
+    }
+}
+
+struct Account: Sendable, Codable {
+    let uid: Int
+    let name, role: String
+    var rev: Int
+    var state: ReaderState
+}
+
+extension Contents {
+    // Translate an old anchor on read. Leave saved quotations untouched.
+    func locate(_ mark: Mark?, in book: Book) -> (Int, Double) {
+        guard let mark, let last = chapters.last else { return (chapter.ch, 0) }
+        let old = max(0, mark.ch)
+        var index = old
+        var ratio = mark.r
+        func proportional(_ fraction: Double, useBody: Bool = false) {
+            let offset = fraction * Double(max(1, last.offset + last.n))
+            index = chapters.lastIndex { Double($0.offset) <= offset } ?? 0
+            let part = chapters[index]
+            let start = useBody ? (part.bodyStart ?? part.offset) : part.offset
+            ratio = (offset - Double(start)) / Double(max(1, part.offset + part.n - start))
+        }
+        if let pages = book.previousPages, pages > 0, mark.toc != book.revision {
+            proportional(mark.pct.map { Double($0) / 100 } ?? Double(old + 1) / Double(pages))
+        } else if migration?.kind == "edition" && mark.toc != book.revision {
+            let maps = [
+                "25517": [0,1,1,1,2,3,4,5,6,7,8,9,9,12,13,15,15,16],
+                "24032": [0,11,18,19,20,20,21,22,23,25],
+                "7367": [0,0,1,2,3,4,5,7,9,12,14,15,16,17,18,19,21,24,25,26,27,28,29,32,33,34,35,40,45,47,48,49,51],
+                "930039": [0,0,0,0,1,2,3,5,11]
+            ]
+            if let map = maps[book.i], old < map.count { index = map[old] }
+            switch book.i {
+            case "24032" where old >= 10: index += 17
+            case "25606" where old >= 10: index = old == 10 ? 45 : old + 36
+            case "25347" where old >= 14: index += 2
+            case "26920" where old >= 20: index += 1
+            case "27292": index += old >= 10 ? 2 : 1
+            case "23822", "27582", "25225": index -= 1
+            case "25385" where old <= 31: index -= 1
+            case "24264":
+                if old == 16 || old == 17 { ratio = (Double(old - 16) + ratio) / 2 }
+                if old >= 17 { index -= 1 }
+            case "930005": index = old < 3 ? 0 : old <= 57 ? old - 2 : old == 112 ? 110 : old - 3
+            case "930025": index -= 4
+            case "930090", "930020":
+                proportional(mark.pct.map { Double($0) / 100 } ?? (Double(old) + ratio) / (book.i == "930090" ? 110 : 49))
+            default: break
+            }
+        } else if migration?.kind == "rebase930032" && mark.toc != 2 {
+            let j = old - (mark.toc == 1 ? 0 : 92)
+            let span = min(13, Int(ratio * 14))
+            index = j < 14 ? j - 2 : j == 14 ? 12 + span : j + 11
+            if j < 2 { ratio = 0 }
+            if j == 14 { ratio = ratio * 14 - Double(span) }
+        } else if let migration {
+            if mark.joined != true, let join = migration.join, old < join.count,
+               join[old].count == 3, chapters.indices.contains(join[old][0]) {
+                let row = join[old]
+                index = row[0]
+                ratio = (Double(row[1]) + Double(row[2]) * ratio) / Double(max(1, chapters[index].n))
+            }
+            if let split = migration.restored25273, mark.toc == 1, split > 0, split < 1 {
+                if index == 5 {
+                    if ratio >= split { index += 1; ratio = (ratio - split) / (1 - split) }
+                    else { ratio /= split }
+                } else if index > 5 { index += 1 }
+            } else if (mark.toc ?? 0) == 0, let spans = migration.legacySpans,
+                      index < spans.count, spans[index].count == 2 {
+                let span = spans[index]
+                proportional((Double(span[0]) + Double(span[1]) * ratio) / Double(max(1, last.offset + last.n)), useBody: true)
+            }
+        }
+        return (min(chapters.count - 1, max(0, index)), min(1, max(0, ratio)))
+    }
+}

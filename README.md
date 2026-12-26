@@ -1,0 +1,25 @@
+# EnjoyBook iOS
+
+SwiftUI、TextKit 和 URLSession 实现的 iPhone / iPad 客户端，支持 iOS 17 及以上。单一 App Target，无第三方依赖。iOS 26 的阅读工具栏使用系统 Liquid Glass。
+
+- 游客浏览、书单、分类、作者与书名搜索，支持邀请注册。
+- 登录后按章阅读文字书，按页查看绘本。支持分页、滚动、选文摘录、双指缩放、夜间纸色和字号调整。
+- 自动同步书架、书签、笔记、阅读时长和进度。未提交的记录按服务和用户隔离暂存。排版设置保存在设备上。
+- 通过系统 Cookie 存储保持会话。阅读需要联网，正文不会写入本地书库。
+
+## 构建
+
+在 Mac 上用 Xcode 16 或更高版本打开 EnjoyBook.xcodeproj，可直接选择模拟器运行。使用 Xcode 26 或更高版本可启用玻璃效果。真机运行需选择自己的签名团队。
+
+```sh
+./scripts/test.sh
+./scripts/build-ipa.sh 1.0.0 1
+```
+
+产物为 `build/EnjoyBook.ipa`，安装前需自行签名。首次启动输入 HTTPS 服务根地址或带 `/enjoy-book/` 的地址。可选构建变量 `ENJOYBOOK_API_BASE_URL` 会写入安装包，公开构建请留空。切换服务器前先退出当前账号。
+
+## GitHub Actions
+
+推送到 `codex/**` 分支可验证编译并下载 14 天内保留的构建产物。推送到 `main` 或在该分支手动运行 Build Unsigned iOS IPA 还会发布 GitHub Release。版本号默认 1.0.0，构建号默认使用 Actions 运行编号。同一版本会覆盖对应 Release 中的 IPA。发布新版本时同步更新工作流默认值和工程的 MARKETING_VERSION。
+
+应用内检查更新读取服务地址下的 `ios/source.json`。本仓库只包含客户端、合成测试数据与构建配置。

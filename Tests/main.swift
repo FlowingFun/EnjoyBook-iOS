@@ -1,0 +1,49 @@
+import Foundation
+
+let decoder = JSONDecoder()
+let encoder = JSONEncoder()
+let api = try APIClient("https://example.org/enjoy-book/")
+precondition(api.origin == "https://example.org")
+precondition(URL(string: "book/42/toc?ch=3", relativeTo: api.api)?.absoluteString == "https://example.org/enjoy-reading/api/book/42/toc?ch=3")
+for address in ["http://example.org", "https://user@example.org", "https://example.org/?secret=1"] {
+    precondition((try? APIClient(address)) == nil)
+}
+let empty = try decoder.decode(ReaderState.self, from: Data("{}".utf8))
+precondition(empty == ReaderState())
+var base = empty
+base.shelf = ["1", "2"]
+base.notes = [Mark(ch: 2, r: 0.1, i: "2", text: "A")]
+var local = base
+local.notes = []
+local.shelf = ["2", "3"]
+local.pos["2"] = Mark(ch: 3, r: 0.33, at: 100)
+local.time = 30
+local.days["Mon Jan 01 2024"] = 30
+var remote = base
+remote.notes.append(Mark(ch: 3, r: 0.5, i: "4", quote: "B"))
+remote.shelf = ["1", "4"]
+remote.pos["2"] = Mark(ch: 4, r: 0.5, at: 101)
+remote.prefs["print"] = .object(["size": .number(23), "indent": .bool(true)])
+remote.time = 60
+remote.days["Mon Jan 01 2024"] = 60
+let merged = local.merged(over: remote, since: base)
+precondition(merged.shelf == ["3", "4"] && merged.notes == [remote.notes[1]])
+precondition(merged.time == 90 && merged.days.values.first == 90)
+precondition(merged.pos == remote.pos && merged.prefs == remote.prefs)
+let roundTrip = try decoder.decode(ReaderState.self, from: encoder.encode(merged))
+precondition(roundTrip == merged)
+let book = try decoder.decode(Book.self, from: Data(#"{"i":"42","t":"测试"}"#.utf8))
+let doc = try decoder.decode(Contents.self, from: Data(#"""
+{"chapter":{"ch":0,"heading":"一","body":["测试"],"images":[[0,"1","1",null,"AA=="]]},
+ "chapters":[{"heading":"一","label":"一","n":100,"offset":0},{"heading":"二","label":"二","n":100,"offset":100}],
+ "migration":{"join":[[0,0,100],[1,0,50],[1,50,50]]}}
+"""#.utf8))
+precondition(doc.locate(Mark(ch: 2, r: 0.5), in: book) == (1, 0.75))
+precondition(doc.locate(Mark(ch: 1, r: 0.5, joined: true), in: book) == (1, 0.5))
+precondition(AppUpdateChecker.isNewer("1.0.10", than: "1.0.9"))
+for path in CommandLine.arguments.dropFirst() {
+    let catalog = try decoder.decode(Catalog.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+    precondition(!catalog.books.isEmpty)
+    print("Decoded \(catalog.books.count) editions and \(catalog.collections?.count ?? 0) collections")
+}
+print("Core checks passed")
