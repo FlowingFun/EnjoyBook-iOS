@@ -158,6 +158,7 @@ struct CachedCover<Content: View, Placeholder: View>: View {
             if let image { content(Image(uiImage: image)) }
             else { placeholder() }
         }
+        .onDisappear { loaded = nil }
         .task(id: url) {
             guard let url, image == nil else { return }
             // Skip cells already off screen during a fast fling.

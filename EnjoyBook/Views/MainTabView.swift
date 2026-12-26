@@ -67,7 +67,7 @@ private struct BookDock: View {
                     .frame(width: width, height: 54)
                     .scaleEffect(dragX == nil || reduceMotion ? 1 : 1.09)
                     .offset(x: x - width / 2)
-                    .animation(reduceMotion ? nil : .spring(duration: dragX == nil ? 0.36 : 0.15, bounce: 0.18), value: x)
+                    .animation(reduceMotion || dragX != nil ? nil : .spring(duration: 0.26, bounce: 0.14), value: x)
                 HStack(spacing: 0) {
                     ForEach(items.indices, id: \.self) { i in
                         let active = preview == i

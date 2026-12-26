@@ -299,7 +299,7 @@ struct PageSpread: View {
                 turn(distance < 0 ? 1 : -1)
             })
         .animation(paper.eink || reduceMotion ? nil : .easeOut(duration: 0.22), value: page)
-        .animation(paper.eink || reduceMotion ? nil : .easeOut(duration: 0.16), value: translation == 0)
+        .animation(paper.eink || reduceMotion || translation != 0 ? nil : .easeOut(duration: 0.16), value: translation == 0)
         .accessibilityScrollAction { edge in
             if edge == .leading || edge == .trailing { turn(edge == .trailing ? 1 : -1) }
         }

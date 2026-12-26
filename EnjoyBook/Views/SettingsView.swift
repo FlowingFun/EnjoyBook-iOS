@@ -109,7 +109,12 @@ struct SettingsView: View {
 struct ReadingRankView: View {
     @Environment(AccountStore.self) private var store
     var body: some View {
-        let books = store.recent.sorted { progress($0) > progress($1) }
+        let positions = store.browsing.pos
+        let books = positions.keys.sorted { lhs, rhs in
+            let left = positions[lhs], right = positions[rhs]
+            let a = left?.pct ?? 0, b = right?.pct ?? 0
+            return a == b ? (left?.at ?? 0) > (right?.at ?? 0) : a > b
+        }.compactMap { store.book($0) }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 Text(books.isEmpty ? "开始阅读后，这里会按进度记录你读过的每一本书" :
@@ -175,22 +180,33 @@ struct ProfileFace: View {
     @Environment(AccountStore.self) private var store
     let size: CGFloat
     var preview: String?
+    @State private var decoded: (String, UIImage)?
     private var value: String {
         if let preview { return "preset:" + preview }
         if case let .string(string) = store.browsing.prefs["avatar"] { return string }
         return ""
     }
     var body: some View {
+        let value = self.value
         let color = Self.palettes.first { "preset:" + $0.id == value } ?? Self.palettes[0]
         ZStack {
             LinearGradient(colors: [Color(rgb: color.top), Color(rgb: color.bottom)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            if value.hasPrefix("data:image/"), let encoded = value.split(separator: ",").last,
-               let data = Data(base64Encoded: String(encoded)), let image = UIImage(data: data) {
-                Image(uiImage: image).resizable().scaledToFill()
+            if let decoded, decoded.0 == value {
+                Image(uiImage: decoded.1).resizable().scaledToFill()
             } else {
                 Text(String((store.account?.name ?? "读").prefix(1)).uppercased())
                     .font(.system(size: size * 0.46, weight: .bold)).foregroundStyle(Color(rgb: color.text))
             }
+        }
+        .task(id: value) {
+            guard value.hasPrefix("data:image/") else { decoded = nil; return }
+            if decoded?.0 == value { return }
+            let avatar = await Task.detached(priority: .utility) { () -> UIImage? in
+                guard let encoded = value.split(separator: ",").last,
+                      let data = Data(base64Encoded: String(encoded)), let image = UIImage(data: data) else { return nil }
+                return image.preparingForDisplay() ?? image
+            }.value
+            if let avatar, !Task.isCancelled { decoded = (value, avatar) }
         }
         .frame(width: size, height: size).clipShape(Circle())
         .overlay(Circle().strokeBorder(.white.opacity(0.8)))
