@@ -19,8 +19,9 @@ struct MainTabView: View {
             .foregroundStyle(Glacier.ink)
             .background(Glacier.background.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) { dock }
         }
+        .id(store.tab)
+        .safeAreaInset(edge: .bottom, spacing: 0) { dock }
         .overlay {
             if store.catalog.books.isEmpty && !store.login {
                 if store.busy { ProgressView("正在打开书库…").frame(maxWidth: .infinity, maxHeight: .infinity).background(Glacier.background) }

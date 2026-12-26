@@ -132,7 +132,8 @@ struct SearchHeader: View {
             }.padding(.horizontal, 16).frame(height: 44)
                 .liquid(Capsule())
             Button { editing = false; store.select(3) } label: {
-                Glyph("user-round", 21).frame(width: 40, height: 40).icePill(true)
+                if store.account == nil { Glyph("user-round", 21).frame(width: 40, height: 40).icePill(true) }
+                else { ProfileFace(size: 40) }
             }.accessibilityLabel(store.account == nil ? "登录" : "我")
         }.glassGroup(spacing: 7).padding(.vertical, 10)
     }

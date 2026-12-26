@@ -37,7 +37,7 @@ struct HomeView: View {
                         ForEach(charts.indices, id: \.self) { index in
                             Chip(text: charts[index].1, selected: chart == charts[index].0) { chart = charts[index].0 }
                         }
-                    }
+                    }.glassGroup(spacing: 4)
                     BookGrid(books: featured, compact: true)
                     ForEach(["中国文学","外国文学","人文社科"], id: \.self) { item in
                         let books = store.catalog.books.filter { $0.cat == item }
@@ -49,9 +49,7 @@ struct HomeView: View {
                     Text("最近上架").font(.system(size: 19, weight: .bold))
                     BookGrid(books: Array(store.catalog.books.sorted { ($0.added ?? 0) > ($1.added ?? 0) }.prefix(12)))
                 }.padding(.bottom, 20)
-            } else if store.searchResults.isEmpty {
-                ContentUnavailableView { Label("没有匹配的图书", image: "eb-search") }
-            } else { BookGrid(books: store.searchResults, showCategory: true) }
+            } else { SearchResults() }
         }.scrollDismissesKeyboard(.immediately).refreshable { await store.connect() }
             .safeAreaInset(edge: .top, spacing: 6) { SearchHeader() }
             .padding(.horizontal, 18)
@@ -107,6 +105,7 @@ private struct Recommendation: View {
 }
 
 private struct TopicCard: View {
+    var expanded: Bool = false
     let list: CollectionInfo
     @Environment(AccountStore.self) private var store
     var body: some View {
@@ -123,7 +122,8 @@ private struct TopicCard: View {
                 Text(list.subtitle ?? "").font(.system(size: 12)).lineLimit(2).foregroundStyle(Glacier.detail)
                 Text("\(list.items.count) 部精选").font(.caption.bold()).foregroundStyle(Glacier.action)
             }.frame(maxWidth: .infinity, alignment: .leading)
-        }.padding(14).frame(width: 286, height: 112)
+        }.padding(14).frame(width: expanded ? nil : 286).frame(minHeight: 112)
+        .background(.white.opacity(0.5), in: RoundedRectangle(cornerRadius: 18))
         .liquid(RoundedRectangle(cornerRadius: 18), interactive: true)
     }
 }
@@ -132,15 +132,68 @@ struct CollectionList: View {
     @Environment(AccountStore.self) private var store
     let kind: String
     var body: some View {
-        List((store.catalog.collections ?? []).filter { $0.kind == kind }) { list in
-            NavigationLink { CollectionPage(list: list) } label: {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(list.title).font(.headline).foregroundStyle(Glacier.title)
-                    Text(list.subtitle ?? "").font(.subheadline).foregroundStyle(Glacier.detail)
+        let lists = (store.catalog.collections ?? []).filter { $0.kind == kind }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                Text("共 \(lists.count) 辑，涵盖 \(Set(lists.flatMap { $0.items.map(\.i) }).count) 部作品")
+                    .font(.system(size: 14)).foregroundStyle(Glacier.detail)
+                ForEach(lists) { list in
+                    NavigationLink { CollectionPage(list: list) } label: {
+                        TopicCard(expanded: true, list: list)
+                    }.buttonStyle(.plain)
+                }
+            }.padding(18).frame(maxWidth: 760)
+        }.navigationTitle(kind == "chart" ? "榜单中心" : "精选书单")
+            .background(Glacier.background.ignoresSafeArea())
+    }
+}
+
+struct BookRow: View {
+    let book: Book
+    var order: Int?
+    var note: String?
+    var progress: Int?
+    var body: some View {
+        NavigationLink {
+            BookDetail(book: book)
+        } label: {
+            HStack(alignment: .top, spacing: 11) {
+                if let order {
+                    Text("\(order)").font(.system(size: 19, weight: .bold, design: .serif)).italic()
+                        .foregroundStyle(order <= 3 ? Glacier.action : Glacier.muted).padding(.top, 18)
+                }
+                CoverImage(book: book).frame(width: 62)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(book.t).font(.system(size: 16, weight: .semibold)).lineLimit(2).foregroundStyle(Glacier.title)
+                    Text([book.a, book.sub].compactMap { $0 }.joined(separator: "　·　")).font(.caption).lineLimit(1)
+                    if let progress {
+                        ProgressView(value: Double(progress), total: 100)
+                        Text("已读 \(progress)%").font(.caption)
+                    } else {
+                        if let summary = note ?? book.summary {
+                            Text(summary).font(.system(size: 13)).lineSpacing(3).lineLimit(2)
+                        }
+                        Tags(book: book)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Glyph("chevron-right", 14)
+            }.foregroundStyle(Glacier.detail).padding(.vertical, 15)
+        }.buttonStyle(.plain)
+    }
+}
+
+struct Tags: View {
+    let book: Book
+    var body: some View {
+        if let tags = book.tags, !tags.isEmpty {
+            HStack(spacing: 5) {
+                ForEach(Array(tags.prefix(3)), id: \.self) { tag in
+                    Text(tag).lineLimit(1).font(.system(size: 11))
+                        .foregroundStyle(Glacier.detail).padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Color(rgb: 0xE9F2FC), in: Capsule())
                 }
             }
-        }.navigationTitle(kind == "chart" ? "全部榜单" : "精选书单")
-        .scrollContentBackground(.hidden).background(Glacier.background.ignoresSafeArea())
+        }
     }
 }
 
@@ -148,22 +201,86 @@ struct CollectionPage: View {
     @Environment(AccountStore.self) private var store
     let list: CollectionInfo
     var body: some View {
-        ScrollView { BookGrid(books: list.items.compactMap { store.book($0.i) }).padding() }
-            .navigationTitle(list.title).background(Glacier.background.ignoresSafeArea())
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text(list.subtitle ?? list.title).font(.system(size: 14)).foregroundStyle(Glacier.detail)
+                    Spacer()
+                    Text("共 \(list.items.count) 部").font(.caption.bold()).foregroundStyle(Glacier.action)
+                }.padding(.vertical, 12)
+                ForEach(list.items.indices, id: \.self) { i in
+                    if let book = store.book(list.items[i].i) {
+                        BookRow(book: book, order: list.kind == "chart" ? i + 1 : nil, note: list.items[i].note)
+                        Divider()
+                    }
+                }
+            }.padding(.horizontal, 18).background(.white.opacity(0.84), in: RoundedRectangle(cornerRadius: 20))
+                .padding(16).frame(maxWidth: 760)
+        }.navigationTitle(list.title).background(Glacier.background.ignoresSafeArea())
     }
 }
 
 struct AuthorsView: View {
     @Environment(AccountStore.self) private var store
     @State private var query = ""
+    @State private var filter = "全部"
+    private var groups: [String: [Book]] {
+        Dictionary(grouping: store.catalog.books, by: { $0.a ?? "未知作者" })
+    }
+
     var body: some View {
-        let groups = Dictionary(grouping: store.catalog.books, by: { $0.a ?? "未知作者" })
-        let names = groups.keys.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }.sorted()
-        List(names, id: \.self) { author in
-            NavigationLink {
-                ScrollView { BookGrid(books: groups[author] ?? []).padding() }.navigationTitle(author)
-            } label: { LabeledContent(author, value: "\(groups[author]?.count ?? 0) 部") }
-        }.navigationTitle("全部作者").searchable(text: $query, prompt: "搜索作者")
-        .scrollContentBackground(.hidden).background(Glacier.background.ignoresSafeArea())
+        let all = groups
+        let names = all.keys.filter { name in
+            let books = all[name] ?? []
+            let match = filter == "全部" || (filter == "多作名家" && books.count > 1) || books.contains { $0.cat == filter }
+            return match && (query.isEmpty || name.localizedCaseInsensitiveContains(query)
+                             || books.contains { $0.t.localizedCaseInsensitiveContains(query) })
+        }.sorted { a, b in
+            let lhs = all[a]?.count ?? 0, rhs = all[b]?.count ?? 0
+            return lhs == rhs ? a < b : lhs > rhs
+        }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                Text("共 \(all.count) 位作者，收录 \(store.catalog.books.count) 部可读作品")
+                    .foregroundStyle(Glacier.detail).font(.subheadline)
+                HStack {
+                    Glyph("search", 17)
+                    TextField("搜索作者或作品", text: $query).font(.system(size: 16))
+                    if !query.isEmpty { Button { query = "" } label: { Glyph("x", 16) }.accessibilityLabel("清空") }
+                }.foregroundStyle(Glacier.detail).padding(.horizontal, 16).frame(height: 44).liquid(Capsule())
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(["全部","多作名家","中国文学","外国文学","人文社科","科幻悬疑","古典与艺术"], id: \.self) { item in
+                            Chip(text: item, selected: filter == item) { filter = item }
+                        }
+                    }.glassGroup(spacing: 4).padding(.vertical, 6)
+                }.scrollClipDisabled()
+                Text("共 \(names.count) 位作者").font(.footnote).foregroundStyle(Glacier.muted)
+                ForEach(names, id: \.self) { author in
+                    if let books = all[author], let first = books.first {
+                        NavigationLink {
+                            ScrollView {
+                                LazyVStack(spacing: 0) {
+                                    ForEach(books) { book in BookRow(book: book); Divider() }
+                                }.padding(.horizontal, 20).frame(maxWidth: 760)
+                            }.background(Glacier.background.ignoresSafeArea()).navigationTitle(author)
+                        } label: {
+                            HStack(spacing: 14) {
+                                CoverImage(book: first).frame(width: 45)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(author).font(.headline).foregroundStyle(Glacier.title)
+                                    Text(books.prefix(2).map { "《" + $0.t + "》" }.joined(separator: "、"))
+                                        .font(.caption).lineLimit(1).foregroundStyle(Glacier.detail)
+                                    Text(first.cat ?? "").font(.caption).foregroundStyle(Glacier.muted)
+                                }
+                                Spacer(minLength: 0)
+                                Text("\(books.count) 部").font(.caption.bold()).foregroundStyle(Glacier.detail)
+                            }.padding(14).background(.white.opacity(0.85), in: RoundedRectangle(cornerRadius: 17))
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }.padding(18).frame(maxWidth: 760)
+        }.scrollDismissesKeyboard(.immediately)
+            .navigationTitle("作者名录").background(Glacier.background.ignoresSafeArea())
     }
 }

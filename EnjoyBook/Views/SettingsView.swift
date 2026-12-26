@@ -1,7 +1,9 @@
 import SwiftUI
+import PhotosUI
 
 struct SettingsView: View {
     @Environment(AccountStore.self) private var store
+    @State private var avatar = false
     @State private var invite = ""
     @State private var status = ""
     @State private var update: AvailableUpdate?
@@ -12,8 +14,13 @@ struct SettingsView: View {
             if let user = store.account {
                 VStack(spacing: 16) {
                     HStack(spacing: 18) {
-                        Text(String(user.name.prefix(1)).uppercased()).font(.system(size: 30, weight: .bold))
-                            .frame(width: 66, height: 66).icePill(true)
+                        Button { avatar = true } label: {
+                            ProfileFace(size: 66)
+                                .overlay(alignment: .bottomTrailing) {
+                                    Glyph("camera", 14).foregroundStyle(Glacier.detail)
+                                        .padding(5).background(.white, in: Circle()).shadow(color: .black.opacity(0.12), radius: 4)
+                                }
+                        }.accessibilityLabel("更换个人头像")
                         VStack(alignment: .leading, spacing: 8) {
                             Text(user.name).font(.system(size: 20, weight: .bold))
                             Text(user.role == "admin" ? "管理员" : "读者").font(.system(size: 14)).foregroundStyle(Glacier.detail)
@@ -44,6 +51,7 @@ struct SettingsView: View {
                 .buttonStyle(.plain).padding(18).frame(maxWidth: 720)
             }
         }
+        .sheet(isPresented: $avatar) { AvatarPanel() }
         .onChange(of: store.account?.uid) { invite = "" }
     }
 
@@ -82,14 +90,29 @@ struct SettingsView: View {
     }
 
     private var readingRank: some View {
-        List(store.recent.sorted { progress($0) > progress($1) }) { book in
-            Button { store.open(book) } label: {
-                LabeledContent(book.t, value: "\(progress(book))%")
-            }
+        let books = store.recent.sorted { progress($0) > progress($1) }
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                Text(books.isEmpty ? "开始阅读后，这里会按进度记录你读过的每一本书" :
+                        "共 \(books.count) 本已读作品　·　按阅读进度排序")
+                    .font(.subheadline).foregroundStyle(Glacier.detail)
+                if books.isEmpty {
+                    ContentUnavailableView {
+                        VStack(spacing: 18) {
+                            Glyph("trophy", 48).foregroundStyle(Color(rgb: 0x60AAFF))
+                            Text("从第一本书开始").font(.title3.bold())
+                        }
+                    } description: { Text("打开任意图书开始阅读，你的阅读进度榜单会自动生成。") }
+                    actions: { Button("逛逛书库") { store.select(1) }.padding(12).icePill(true) }
+                    .padding(.top, 70)
+                }
+                ForEach(books.indices, id: \.self) { index in
+                    BookRow(book: books[index], order: index + 1, progress: progress(books[index]))
+                        .padding(.horizontal, 15).background(.white.opacity(0.83), in: RoundedRectangle(cornerRadius: 16))
+                }
+            }.padding(18).frame(maxWidth: 760)
         }
-        .overlay { if store.recent.isEmpty { Text("暂无阅读记录").foregroundStyle(Glacier.detail) } }
-        .scrollContentBackground(.hidden).background(Glacier.background.ignoresSafeArea())
-        .navigationTitle("我的阅读榜单").navigationBarTitleDisplayMode(.inline)
+        .background(Glacier.background.ignoresSafeArea()).navigationTitle("我的阅读榜单")
     }
 
     private func row(_ icon: String, _ name: String) -> some View {
@@ -137,5 +160,98 @@ private struct WeekChart: View {
                 }
             }
         }.padding(18).liquid(RoundedRectangle(cornerRadius: 20))
+    }
+}
+
+struct ProfileFace: View {
+    static let palettes: [(id: String, name: String, top: Int, bottom: Int, text: Int)] = [
+        ("glacier","冰川蓝",0xFFFFFF,0xBFE8FF,0x1855B0), ("amber","暖笺金",0xFFFAF0,0xF3D8A7,0x7C5319),
+        ("bamboo","青竹翠",0xF3FCF6,0xBFE6CC,0x1E6246), ("blush","藕粉霞",0xFFF6F6,0xF4C7CC,0x8B3746),
+        ("indigo","墨海蓝",0x334E70,0x18283E,0xE4F1FF), ("iris","薰衣草",0xF9F5FF,0xD6C6FA,0x50368C)
+    ]
+    @Environment(AccountStore.self) private var store
+    let size: CGFloat
+    var preview: String?
+    private var value: String {
+        if let preview { return "preset:" + preview }
+        if case let .string(string) = store.state.prefs["avatar"] { return string }
+        return ""
+    }
+    var body: some View {
+        let color = Self.palettes.first { "preset:" + $0.id == value } ?? Self.palettes[0]
+        ZStack {
+            LinearGradient(colors: [Color(rgb: color.top), Color(rgb: color.bottom)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            if value.hasPrefix("data:image/"), let encoded = value.split(separator: ",").last,
+               let data = Data(base64Encoded: String(encoded)), let image = UIImage(data: data) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Text(String((store.account?.name ?? "读").prefix(1)).uppercased())
+                    .font(.system(size: size * 0.46, weight: .bold)).foregroundStyle(Color(rgb: color.text))
+            }
+        }
+        .frame(width: size, height: size).clipShape(Circle())
+        .overlay(Circle().strokeBorder(.white.opacity(0.8)))
+        .shadow(color: Glacier.action.opacity(0.13), radius: 6, y: 3)
+    }
+}
+
+private struct AvatarPanel: View {
+    @Environment(AccountStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var photo: PhotosPickerItem?
+    @State private var failed = false
+
+    private func set(_ value: String) {
+        store.change { $0.prefs["avatar"] = .string(value) }
+        failed = false
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Text("个人头像").font(.title3.bold())
+                    Spacer()
+                    Button { dismiss() } label: { Glyph("x").padding(8) }.accessibilityLabel("关闭")
+                }
+                HStack(spacing: 16) {
+                    ProfileFace(size: 72)
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text(store.account?.name ?? "").font(.headline)
+                        Text("更换后会同步到你的所有登录设备").font(.caption).foregroundStyle(Glacier.detail)
+                        HStack {
+                            PhotosPicker(selection: $photo, matching: .images) {
+                                Text("上传照片").padding(10).icePill(true)
+                            }
+                            Button { set("") } label: { Text("恢复默认").padding(10).icePill(false) }
+                        }.font(.subheadline)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                    .background(Glacier.ice.opacity(0.58), in: RoundedRectangle(cornerRadius: 16))
+                if failed { Text("图片无法读取，请换一张试试。").font(.footnote).foregroundStyle(.red) }
+                Text("或选择配色头像").font(.subheadline).foregroundStyle(Glacier.detail)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 15) {
+                    ForEach(ProfileFace.palettes.indices, id: \.self) { i in
+                        let color = ProfileFace.palettes[i]
+                        let active = store.state.prefs["avatar"] == .string("preset:" + color.id)
+                        Button { set("preset:" + color.id) } label: {
+                            VStack {
+                                ProfileFace(size: 48, preview: color.id)
+                                    .overlay(Circle().strokeBorder(active ? Glacier.action : .clear, lineWidth: 2))
+                                Text(color.name).font(.caption).foregroundStyle(Glacier.detail)
+                            }
+                        }.accessibilityAddTraits(active ? .isSelected : [])
+                    }
+                }
+            }.padding(20)
+        }
+        .presentationDetents([.height(460), .large])
+        .task(id: photo) {
+            guard let photo else { return }
+            guard let data = try? await photo.loadTransferable(type: Data.self), !Task.isCancelled,
+                  let image = UIImage(data: data), let small = await image.byPreparingThumbnail(ofSize: CGSize(width: 220, height: 220)),
+                  let jpg = small.jpegData(compressionQuality: 0.72), jpg.count <= 48_750 else { failed = true; return }
+            if !Task.isCancelled { set("data:image/jpeg;base64," + jpg.base64EncodedString()) }
+        }
     }
 }

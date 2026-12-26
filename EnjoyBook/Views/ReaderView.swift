@@ -97,7 +97,6 @@ struct ReaderView: View {
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .onChange(of: geometry.size, initial: true) { _, value in size = value; layout() }
             }
-            .layoutPriority(1)
             HStack(spacing: 0) {
                 Button {
                     targetPercent = Double(progress)

@@ -20,10 +20,10 @@ extension AccountStore {
             CollectionInfo(slug: "demo", title: "五大名家书房", kind: "topic", subtitle: "阅读样本与多行说明排版预览", items: rows)
         ])
         if page == "library" { tab = 1 }
-        if page == "profile" || page == "shelf" {
-            account = Account(uid: 1, name: "读者", role: "reader", rev: 0, state: state)
+        if ["profile", "shelf", "selection", "avatar", "admin"].contains(page) {
+            account = Account(uid: 1, name: "读者", role: page == "admin" ? "admin" : "reader", rev: 0, state: state)
             state.shelf = ["1","2","3"]
-            tab = page == "profile" ? 3 : 2
+            tab = ["profile", "admin", "avatar"].contains(page) ? 3 : 2
         }
         if page == "login" || page == "register" { login = true }
         if page == "search" { query = "第1册" }
@@ -37,6 +37,8 @@ extension AccountStore {
 }
 SWIFT
 sed -i '' 's/@State private var register = false/@State private var register = ProcessInfo.processInfo.environment["SCREEN"] == "register"/' EnjoyBook/Views/LoginView.swift
+sed -i '' 's/@State private var choosing = false/@State private var choosing = ProcessInfo.processInfo.environment["SCREEN"] == "selection"/' EnjoyBook/Views/LibraryView.swift
+sed -i '' 's/@State private var avatar = false/@State private var avatar = ProcessInfo.processInfo.environment["SCREEN"] == "avatar"/' EnjoyBook/Views/SettingsView.swift
 sed -i '' 's/private var readingRank/var readingRank/' EnjoyBook/Views/SettingsView.swift
 sed -i '' 's/await load(request)/await sampleChapter()/' EnjoyBook/Views/ReaderView.swift
 cat >> EnjoyBook/Views/ReaderView.swift <<'SWIFT'
@@ -118,9 +120,9 @@ xcodebuild -quiet -project EnjoyBook.xcodeproj -scheme EnjoyBook -configuration 
 xcrun simctl boot "$udid"
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" DerivedData/Build/Products/Debug-iphonesimulator/EnjoyBook.app
-for page in read read2 readMenu readType readTheme readPatterns readJump home library login shelf profile launch register detail search empty recent topics charts collection authors notes rank readTOC readNotes readEditor; do
+for page in home library profile read read2 readMenu readType readTheme readPatterns readJump login shelf launch register detail search empty recent topics charts collection authors notes rank readTOC readNotes readEditor selection avatar admin; do
     SIMCTL_CHILD_SCREEN="$page" xcrun simctl launch --terminate-running-process "$udid" app.enjoybook.ios
-    if [[ "$page" == read ]]; then sleep 12; else sleep 5; fi
+    if [[ "$page" == home ]]; then sleep 12; else sleep 5; fi
     xcrun simctl io "$udid" screenshot "screens/$page.png"
     # Keep a small preview available in the build log if the artifact host is blocked.
     sips -Z 852 -s format jpeg -s formatOptions 85 "screens/$page.png" --out preview.jpg >/dev/null

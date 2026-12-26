@@ -154,7 +154,7 @@ struct NotesView: View {
                     }
                 } description: {
                     Text("阅读时选中文字，就能摘录或写下想法。").foregroundStyle(Glacier.detail)
-                }
+                } actions: { Button("逛逛书库") { store.select(1) }.padding(12).icePill(true) }
                 .background(Glacier.background.ignoresSafeArea())
             }
             else {
@@ -186,5 +186,23 @@ struct NotesView: View {
                 }.scrollContentBackground(.hidden).background(Glacier.background.ignoresSafeArea()).searchable(text: $query, prompt: "搜索书名、笔记或摘录")
             }
         }.navigationTitle("读书笔记").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct SearchResults: View {
+    @Environment(AccountStore.self) private var store
+    var body: some View {
+        let books = store.searchResults
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Button { store.query = "" } label: { HStack { Glyph("arrow-left", 16); Text("返回") } }
+                Spacer()
+                Button("浏览书库") { store.select(1) }
+            }.font(.system(size: 14)).foregroundStyle(Glacier.detail)
+            Text("搜索结果").font(.system(size: 25, weight: .bold)).foregroundStyle(Glacier.title)
+            Text("“\(store.query)”　·　共 \(books.count) 项匹配").font(.footnote).foregroundStyle(Glacier.detail)
+            if books.isEmpty { ContentUnavailableView { Label("没有匹配的图书", image: "eb-search") } }
+            else { BookGrid(books: books) }
+        }
     }
 }

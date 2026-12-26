@@ -6,7 +6,10 @@ struct Catalog: Decodable {
 }
 
 struct CollectionInfo: Decodable, Identifiable {
-    struct Entry: Decodable { let i: String }
+    struct Entry: Decodable {
+        let i: String
+        var note: String?
+    }
     let slug, title: String
     let kind, subtitle: String?
     let items: [Entry]

@@ -77,12 +77,11 @@ struct BookDetail: View {
                 CoverImage(book: book).frame(width: 148).padding(.vertical)
                 Text(book.t).font(.title2.bold()).multilineTextAlignment(.center)
                 Text([book.a, book.edition].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(Glacier.detail)
-                HStack {
-                    Button(store.state.pos[book.i] == nil ? "开始阅读" : "继续阅读") {
-                        store.open(book)
-                    }.padding(.horizontal, 20).padding(.vertical, 12).icePill(true)
-                    ShelfButton(book: book).padding(.horizontal, 14).padding(.vertical, 12).icePill(false)
-                }.controlSize(.large)
+                Tags(book: book)
+                ViewThatFits(in: .horizontal) {
+                    HStack { actions }
+                    VStack { actions }
+                }.buttonStyle(.plain)
                 if let summary = book.summary { Text(summary).lineSpacing(7).padding(.vertical) }
                 if let author = book.a {
                     let others = store.catalog.books.filter { $0.a == author && $0.i != book.i }
@@ -92,6 +91,13 @@ struct BookDetail: View {
                     }
                 }
             }.padding(22).frame(maxWidth: 780)
-        }
+        }.navigationBarTitleDisplayMode(.inline).background(Glacier.background.ignoresSafeArea())
+    }
+
+    @ViewBuilder private var actions: some View {
+        Button(store.state.pos[book.i] == nil ? "开始阅读" : "继续阅读") {
+            store.open(book)
+        }.fixedSize().padding(.horizontal, 20).padding(.vertical, 12).icePill(true)
+        ShelfButton(book: book).fixedSize().padding(.horizontal, 14).padding(.vertical, 12).icePill(false)
     }
 }
