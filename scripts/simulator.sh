@@ -39,7 +39,6 @@ SWIFT
 sed -i '' 's/@State private var register = false/@State private var register = ProcessInfo.processInfo.environment["SCREEN"] == "register"/' EnjoyBook/Views/LoginView.swift
 sed -i '' 's/@State private var choosing = false/@State private var choosing = ProcessInfo.processInfo.environment["SCREEN"] == "selection"/' EnjoyBook/Views/LibraryView.swift
 sed -i '' 's/@State private var avatar = false/@State private var avatar = ProcessInfo.processInfo.environment["SCREEN"] == "avatar"/' EnjoyBook/Views/SettingsView.swift
-sed -i '' 's/private var readingRank/var readingRank/' EnjoyBook/Views/SettingsView.swift
 sed -i '' 's/await load(request)/await sampleChapter()/' EnjoyBook/Views/ReaderView.swift
 cat >> EnjoyBook/Views/ReaderView.swift <<'SWIFT'
 
@@ -55,7 +54,10 @@ extension ReaderView {
         ratio = mode == "read2" ? 0.54 : 0
         loading = false
         layout()
-        try? await Task.sleep(for: .milliseconds(600))
+        try? await Task.sleep(for: .seconds(1))
+        for _ in 0..<100 where pages.ranges.isEmpty {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
         if mode == "read" {
             for viewport in [CGSize(width: 280, height: 418), CGSize(width: 353, height: 678),
                              CGSize(width: 390, height: 776), CGSize(width: 724, height: 270)] {
@@ -105,6 +107,7 @@ extension ReaderView {
         case "readEditor": sheet = .note
         default: break
         }
+        await galleryReady()
     }
 }
 SWIFT
@@ -112,13 +115,19 @@ sed -n '/^private struct LaunchView:/,$p' EnjoyBook/EnjoyBookApp.swift > launch.
 cat > EnjoyBook/EnjoyBookApp.swift <<'SWIFT'
 import SwiftUI
 import UIKit
+@MainActor func galleryReady() async {
+    // Let the initial layout, cover and sheet transitions finish before capturing.
+    try? await Task.sleep(for: .seconds(2))
+    guard !Task.isCancelled else { return }
+    try? Data("ready".utf8).write(to: URL.documentsDirectory.appending(path: "ready"))
+}
 @main struct Gallery: App {
     @State private var store = AccountStore()
     var body: some Scene {
         WindowGroup {
             let page = ProcessInfo.processInfo.environment["SCREEN"] ?? "home"
             if page == "launch" {
-                LaunchView().ignoresSafeArea()
+                LaunchView().ignoresSafeArea().task { await galleryReady() }
             } else if ["detail","topics","charts","collection","authors","notes","rank"].contains(page) {
                 NavigationStack {
                     if let book = store.catalog.books.first {
@@ -128,15 +137,21 @@ import UIKit
                         case "charts": CollectionList(kind: "chart")
                         case "collection": CollectionPage(list: store.catalog.collections![0])
                         case "authors": AuthorsView()
-                        case "rank": SettingsView().readingRank
+                        case "rank": ReadingRankView()
                         default: NotesView()
                         }
                     }
                 }.environment(store).tint(Glacier.action).preferredColorScheme(.light)
-                    .task { store.preview(page) }
+                    .task {
+                        store.preview(page)
+                        if !page.hasPrefix("read") { await galleryReady() }
+                    }
             } else {
                 MainTabView().environment(store).tint(Glacier.action).preferredColorScheme(.light)
-                    .task { store.preview(page) }
+                    .task {
+                        store.preview(page)
+                        if !page.hasPrefix("read") { await galleryReady() }
+                    }
             }
         }
     }
@@ -148,13 +163,28 @@ xcodebuild -quiet -project EnjoyBook.xcodeproj -scheme EnjoyBook -configuration 
 xcrun simctl boot "$udid"
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" DerivedData/Build/Products/Debug-iphonesimulator/EnjoyBook.app
-for page in home library profile read read2 readMenu readType readTheme readPatterns readJump login shelf launch register detail search empty recent topics charts collection authors notes rank readTOC readNotes readEditor selection avatar admin; do
+container=$(xcrun simctl get_app_container "$udid" app.enjoybook.ios data)
+ready="$container/Documents/ready"
+failures=0
+for page in launch read read2 readMenu readTOC readNotes readEditor readType readTheme readPatterns readJump rank avatar selection admin home library profile login register shelf recent search empty detail topics charts collection authors notes; do
+    rm -f "$ready"
     SIMCTL_CHILD_SCREEN="$page" xcrun simctl launch --terminate-running-process "$udid" app.enjoybook.ios
-    if [[ "$page" == home || "$page" == read ]]; then sleep 12; else sleep 5; fi
+    for attempt in {1..60}; do
+        if test -f "$ready"; then break; fi
+        sleep 1
+    done
+    if ! test -f "$ready"; then
+        echo "::error::$page failed to render"
+        failures=$((failures + 1))
+        xcrun simctl terminate "$udid" app.enjoybook.ios || true
+        continue
+    fi
+    sleep 2
     xcrun simctl io "$udid" screenshot "screens/$page.png"
     # Keep a small preview available in the build log if the artifact host is blocked.
     sips -Z 852 -s format jpeg -s formatOptions 85 "screens/$page.png" --out preview.jpg >/dev/null
     base64 -i preview.jpg -b 3000 | sed "s/^/gallery-$page /"
     echo
-    xcrun simctl terminate "$udid" app.enjoybook.ios
+    xcrun simctl terminate "$udid" app.enjoybook.ios || failures=$((failures + 1))
 done
+exit "$failures"

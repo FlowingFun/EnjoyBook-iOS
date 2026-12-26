@@ -34,7 +34,7 @@ struct SettingsView: View {
                     }.padding(.vertical, 18).liquid(RoundedRectangle(cornerRadius: 18))
                     WeekChart()
                     VStack(spacing: 0) {
-                        NavigationLink { readingRank } label: { row("trophy", "我的阅读榜单") }
+                        NavigationLink { ReadingRankView() } label: { row("trophy", "我的阅读榜单") }
                         Button { store.shelfRecent = true; store.select(2) } label: { row("history", "最近阅读") }
                         NavigationLink { NotesView() } label: { row("notebook-pen", "读书笔记") }
                         updates
@@ -89,7 +89,26 @@ struct SettingsView: View {
         if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
     }
 
-    private var readingRank: some View {
+    private func row(_ icon: String, _ name: String) -> some View {
+        HStack(spacing: 13) {
+            Glyph(icon, 18)
+            Text(name).font(.system(size: 15)).foregroundStyle(Glacier.ink)
+            Spacer()
+            Glyph("chevron-right", 17).foregroundStyle(Color(rgb: 0xA4B0C2))
+        }.padding(.horizontal, 22).frame(height: 52).contentShape(Rectangle())
+    }
+
+    private func metric(_ title: String, _ count: Int) -> some View {
+        VStack(spacing: 10) {
+            Text(String(count)).font(.system(size: 23, weight: .bold))
+            Text(title).font(.system(size: 13)).foregroundStyle(Glacier.muted)
+        }.frame(maxWidth: .infinity)
+    }
+}
+
+struct ReadingRankView: View {
+    @Environment(AccountStore.self) private var store
+    var body: some View {
         let books = store.recent.sorted { progress($0) > progress($1) }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
@@ -113,22 +132,6 @@ struct SettingsView: View {
             }.padding(18).frame(maxWidth: 760)
         }
         .background(Glacier.background.ignoresSafeArea()).navigationTitle("我的阅读榜单")
-    }
-
-    private func row(_ icon: String, _ name: String) -> some View {
-        HStack(spacing: 13) {
-            Glyph(icon, 18)
-            Text(name).font(.system(size: 15)).foregroundStyle(Glacier.ink)
-            Spacer()
-            Glyph("chevron-right", 17).foregroundStyle(Color(rgb: 0xA4B0C2))
-        }.padding(.horizontal, 22).frame(height: 52).contentShape(Rectangle())
-    }
-
-    private func metric(_ title: String, _ count: Int) -> some View {
-        VStack(spacing: 10) {
-            Text(String(count)).font(.system(size: 23, weight: .bold))
-            Text(title).font(.system(size: 13)).foregroundStyle(Glacier.muted)
-        }.frame(maxWidth: .infinity)
     }
 
     private func progress(_ book: Book) -> Int { store.state.pos[book.i]?.pct ?? 0 }
