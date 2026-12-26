@@ -12,7 +12,7 @@ cat >> EnjoyBook/Core/AccountStore.swift <<'SWIFT'
 extension AccountStore {
     func preview(_ page: String) {
         let books = (1...15).map { i in
-            Book(i: String(i), t: "阅读样本第" + String(i) + "册", a: "示例作者", cat: "中国文学", sub: "散文随笔", summary: nil, edition: nil, lang: "zh", tags: nil, rank: i, pages: nil, added: i, n: 2000, revision: nil, previousPages: nil)
+            Book(i: String(i), t: i == 3 ? "在潮汐与海风之间的漫长夏日" : "阅读样本第" + String(i) + "册", a: "示例作者", cat: "中国文学", sub: "散文随笔", summary: nil, edition: nil, lang: "zh", tags: nil, rank: i, pages: nil, added: i, n: 2000, revision: nil, previousPages: nil)
         }
         let rows = books.map { CollectionInfo.Entry(i: $0.i) }
         let topics = ["五大名家书房", "城市与远方", "读懂中国与时代", "文学地图", "走近自然", "夏日短篇"].enumerated().map { i, title in
@@ -33,6 +33,7 @@ extension AccountStore {
                                 text: "记下这段清晨的光。", quote: "远处传来轮船低低的汽笛声。")]
         }
         if page == "library" || page == "filtered" || page == "navigation" {
+            if page == "filtered" { libraryCategory = "中国文学" }
             tab = 1
             state.pos["1"] = Mark(ch: 0, r: 0.75, pct: 75, at: 1)
             state.pos["2"] = Mark(ch: 0, r: 0, pct: 0, at: 2)
@@ -44,7 +45,7 @@ extension AccountStore {
         }
         if ["profile", "shelf", "selection", "avatar", "admin"].contains(page) {
             account = Account(uid: 1, name: "读者", role: page == "admin" ? "admin" : "reader", rev: 0, state: state)
-            state.shelf = ["1","2","3"]
+            state.shelf = (1...9).map { String($0) }
             tab = ["profile", "admin", "avatar"].contains(page) ? 3 : 2
         }
         if page == "login" || page == "register" { login = true }
@@ -58,7 +59,7 @@ extension AccountStore {
 }
 SWIFT
 sed -i '' 's/@State private var register = false/@State private var register = ProcessInfo.processInfo.environment["SCREEN"] == "register"/' EnjoyBook/Views/LoginView.swift
-sed -i '' 's/@State private var category = "全部"/@State private var category = ProcessInfo.processInfo.environment["SCREEN"] == "filtered" ? "中国文学" : "全部"/' EnjoyBook/Views/LibraryView.swift
+sed -i '' 's/@State private var selected: Set<String> = .*$/@State private var selected: Set<String> = ProcessInfo.processInfo.environment["SCREEN"] == "selection" ? ["1","3"] : []/' EnjoyBook/Views/LibraryView.swift
 sed -i '' 's/@State private var sort = "推荐排序"/@State private var sort = ProcessInfo.processInfo.environment["SCREEN"] == "filtered" ? "最新上架" : "推荐排序"/' EnjoyBook/Views/LibraryView.swift
 sed -i '' 's/@State private var choosing = false/@State private var choosing = ProcessInfo.processInfo.environment["SCREEN"] == "selection"/' EnjoyBook/Views/LibraryView.swift
 sed -i '' 's/@State private var avatar = false/@State private var avatar = ProcessInfo.processInfo.environment["SCREEN"] == "avatar"/' EnjoyBook/Views/SettingsView.swift
@@ -329,7 +330,12 @@ extension ReaderView {
         case "readTheme", "readInkSettings": sheet = .colors
         case "readPatterns": patterns = true; sheet = .colors
         case "readJump", "readNightJump": sheet = .jump
-        case "readTOC", "readDeepTOC": sheet = .contents
+        case "readTOC", "readDeepTOC":
+            for i in 2...20 {
+                let title = "第\(i)章　沿着海岸线"
+                toc.append(ChapterInfo(heading: title, label: title, offset: (i-1)*1000, n: 1000, toc: 1, bodyStart: nil))
+            }
+            sheet = .contents
         case "readNotes", "readNightNotes": sheet = .notes
         case "readEditor", "readDeepEditor": sheet = .note
         default: break
@@ -389,8 +395,8 @@ import UIKit
 SWIFT
 cat launch.swift >> EnjoyBook/EnjoyBookApp.swift
 udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"];print(next(i["udid"] for k in sorted(d,reverse=True) if "iOS" in k for i in d[k] if i["name"].startswith("iPhone") and "Pro Max" not in i["name"]))')
-xcodebuild -quiet -project EnjoyBook.xcodeproj -scheme EnjoyBook -configuration Debug -destination "platform=iOS Simulator,id=$udid" -derivedDataPath DerivedData ENJOYBOOK_API_BASE_URL=https://example.org/enjoy-book build
 xcrun simctl boot "$udid"
+xcodebuild -quiet -project EnjoyBook.xcodeproj -scheme EnjoyBook -configuration Debug -destination "platform=iOS Simulator,id=$udid" -derivedDataPath DerivedData ENJOYBOOK_API_BASE_URL=https://example.org/enjoy-book build
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" DerivedData/Build/Products/Debug-iphonesimulator/EnjoyBook.app
 container=$(xcrun simctl get_app_container "$udid" app.enjoybook.ios data)
@@ -410,11 +416,15 @@ if [[ "${GITHUB_REF_NAME:-}" == codex/ios-smooth* ]]; then pages="read readTurn 
 if [[ "${GITHUB_REF_NAME:-}" == codex/ios-boundaries* ]]; then pages="$boundaryPages"; fi
 if [[ "${GITHUB_REF_NAME:-}" == codex/ios-navigation* ]]; then pages="library navigation filtered home shelf profile empty syncError authors"; fi
 for page in $pages; do
-    rm -f "$ready"
-    SIMCTL_CHILD_SCREEN="$page" xcrun simctl launch --terminate-running-process "$udid" app.enjoybook.ios
-    for attempt in {1..60}; do
+    for retry in 1 2; do
+        rm -f "$ready"
+        if SIMCTL_CHILD_SCREEN="$page" xcrun simctl launch --terminate-running-process "$udid" app.enjoybook.ios; then
+            for attempt in {1..60}; do
+                if test -f "$ready"; then break; fi
+                sleep 1
+            done
+        fi
         if test -f "$ready"; then break; fi
-        sleep 1
     done
     if ! test -f "$ready"; then
         echo "::error::$page failed to render"
@@ -422,7 +432,7 @@ for page in $pages; do
         xcrun simctl terminate "$udid" app.enjoybook.ios || true
         continue
     fi
-    sleep 2
+    sleep 0.6
     xcrun simctl io "$udid" screenshot "screens/$page.png"
     # Keep a small preview available in the build log if the artifact host is blocked.
     sips -Z 852 -s format jpeg -s formatOptions 85 "screens/$page.png" --out preview.jpg >/dev/null

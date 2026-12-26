@@ -2,10 +2,10 @@ import SwiftUI
 
 struct LibraryView: View {
     @Environment(AccountStore.self) private var store
-    @State private var category = "全部"
+    private var category: String { store.libraryCategory }
     @State private var sort = "推荐排序"
     @State private var scope = "全部"
-    private let categories = ["全部","中国文学","外国文学","人文社科","科幻悬疑","古典与艺术"]
+    static let categories = ["全部","中国文学","外国文学","人文社科","科幻悬疑","古典与艺术"]
 
     private var matches: [Book] {
         let ordered = store.catalog.search(store.libraryQuery, sort: sort)
@@ -25,11 +25,12 @@ struct LibraryView: View {
     private var narrowed: Bool { category != "全部" || hasOptions || !store.libraryQuery.isEmpty }
 
     var body: some View {
+        @Bindable var model = store
         let books = matches
         VStack(spacing: 0) {
             SearchHeader(library: true)
             HStack(spacing: 0) {
-                CatalogMenu(selection: $category, options: categories, title: "全部图书", total: books.count)
+                CatalogMenu(selection: $model.libraryCategory, options: Self.categories, title: "全部图书", total: books.count)
                 Spacer(minLength: 4)
                 NavigationLink("榜单") { CollectionList(kind: "chart") }
                     .frame(minWidth: 44, minHeight: 44)
@@ -54,7 +55,10 @@ struct LibraryView: View {
                             ContentUnavailableView {
                                 Label("没有匹配的图书", image: "eb-search")
                             } actions: {
-                                if narrowed { Button("查看全部图书", action: reset).padding(12).icePill(true) }
+                                if narrowed {
+                                    Button(action: reset) { Text("查看全部图书").padding(12).icePill(true).contentShape(Capsule()) }
+                                        .buttonStyle(.plain)
+                                }
                             }
                         } else {
                             BookGrid(books: books)
@@ -108,7 +112,7 @@ struct LibraryView: View {
     }
 
     private func reset() {
-        category = "全部"
+        store.libraryCategory = "全部"
         scope = "全部"
         sort = "推荐排序"
         store.libraryQuery = ""
@@ -151,9 +155,7 @@ struct RecentReadingView: View {
                 } description: {
                     Text("打开图书后，可以在这里接着读。").foregroundStyle(Glacier.detail)
                 } actions: {
-                    Button { store.select(1) } label: {
-                        Text("逛逛书库").padding(12).icePill(true)
-                    }.buttonStyle(.plain)
+                    BrowseLibraryButton()
                 }
             } else {
                 ScrollView {
@@ -176,17 +178,23 @@ struct ShelfView: View {
     @Environment(AccountStore.self) private var store
     @State private var choosing = false
     @State private var selected: Set<String> = []
+    @State private var confirmingRemoval = false
+
     var body: some View {
         let books = store.browsing.shelf.compactMap { store.book($0) }
         VStack(spacing: 0) {
-            HStack {
-                Text("我的书架").font(.system(size: 20, weight: .bold))
-                Spacer()
-                if !choosing {
+            HStack(spacing: 10) {
+                Text(choosing ? "已选 \(selected.count) 本" : "我的书架")
+                    .font(.system(size: 20, weight: .bold)).monospacedDigit()
+                Spacer(minLength: 0)
+                if choosing {
+                    Button(selected.count == books.count ? "取消全选" : "全选") {
+                        selected = selected.count == books.count ? [] : Set(books.map(\.i))
+                    }.foregroundStyle(Glacier.action).frame(minWidth: 44, minHeight: 44)
+                } else {
                     NavigationLink { RecentReadingView() } label: {
-                        HStack(spacing: 4) { Glyph("history", 16); Text("最近阅读") }
-                            .font(.system(size: 14, weight: .medium)).foregroundStyle(Glacier.detail)
-                            .padding(.horizontal, 6).frame(minHeight: 44).contentShape(Rectangle())
+                        HStack(spacing: 5) { Glyph("history", 16); Text("最近阅读") }
+                            .foregroundStyle(Glacier.detail).frame(minHeight: 44).contentShape(Rectangle())
                     }
                 }
                 if !books.isEmpty {
@@ -194,62 +202,61 @@ struct ShelfView: View {
                         selected.removeAll()
                         choosing.toggle()
                     } label: {
-                        HStack(spacing: 4) { Glyph("list-checks", 16); Text(choosing ? "取消" : "选择") }
-                            .font(.system(size: 14, weight: .semibold)).foregroundStyle(Glacier.body)
+                        HStack(spacing: 4) {
+                            if !choosing { Glyph("list-checks", 16) }
+                            Text(choosing ? "取消" : "选择")
+                        }.foregroundStyle(Glacier.action).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                     }
                 }
-            }.buttonStyle(.plain).frame(minHeight: 44).padding(.vertical, 8)
-            ScrollView {
-                shelfContent(books)
-                    .padding(.top, 4)
-                    .padding(.bottom, 20)
+            }.font(.system(size: 14, weight: .medium)).buttonStyle(.plain).padding(.vertical, 8)
+            if books.isEmpty {
+                ContentUnavailableView {
+                    Label("书架还是空的", image: "eb-book-open")
+                } description: {
+                    Text("在图书详情页加入书架，也可以长按封面收藏。")
+                } actions: { BrowseLibraryButton() }
+            } else {
+                ScrollView {
+                    BookGrid(books: books, selection: choosing ? $selected : nil)
+                        .padding(.top, 4).padding(.bottom, 20)
+                }
             }
             if choosing {
-                Button {
-                    store.change { $0.shelf.removeAll { selected.contains($0) } }
-                    selected.removeAll()
-                    choosing = false
-                } label: {
-                    Text("移出书架（\(selected.count)）")
+                Button { confirmingRemoval = true } label: {
+                    Text(selected.isEmpty ? "请选择图书" : "移出书架（\(selected.count)）")
                         .font(.system(size: 15, weight: .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .icePill(!selected.isEmpty)
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .icePill(!selected.isEmpty).contentShape(Capsule())
                 }
                 .buttonStyle(.plain).disabled(selected.isEmpty).padding(.vertical, 6)
+                .confirmationDialog("将选中的 \(selected.count) 本书移出书架？", isPresented: $confirmingRemoval, titleVisibility: .visible) {
+                    Button("移出书架", role: .destructive) {
+                        store.change { $0.shelf.removeAll { selected.contains($0) } }
+                        endSelection()
+                    }
+                    Button("取消", role: .cancel) {}
+                } message: { Text("阅读进度、笔记和书签都会保留。") }
             }
         }
         .padding(.horizontal, 18)
-        .onDisappear { choosing = false; selected.removeAll() }
+        .onChange(of: store.browsing.shelf) {
+            selected.formIntersection(store.browsing.shelf)
+            if books.isEmpty { endSelection() }
+        }
+        .onDisappear { endSelection() }
     }
 
-    @ViewBuilder private func shelfContent(_ books: [Book]) -> some View {
-        if books.isEmpty {
-            ContentUnavailableView {
-                Label("书架还是空的", image: "eb-book-open")
-            } actions: { Button("逛逛书库") { store.select(1) }.padding(12).icePill(true) }
-        } else if choosing {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 20)], spacing: 20) {
-                ForEach(books) { book in
-                    Button {
-                        if !selected.insert(book.i).inserted { selected.remove(book.i) }
-                    } label: {
-                        CoverImage(book: book).overlay(alignment: .bottomTrailing) {
-                            Circle().fill(selected.contains(book.i) ? Glacier.action : .white)
-                                .frame(width: 25, height: 25)
-                                .overlay(Circle().strokeBorder(Glacier.detail.opacity(0.28)))
-                                .overlay { if selected.contains(book.i) { Glyph("check").foregroundStyle(.white) } }
-                                .padding(6)
-                        }
-                    }.accessibilityLabel(book.t).accessibilityAddTraits(selected.contains(book.i) ? .isSelected : [])
-                }
-            }
-        } else { BookGrid(books: books) }
+    private func endSelection() {
+        confirmingRemoval = false
+        selected.removeAll()
+        choosing = false
     }
 }
 
 struct NotesView: View {
     @Environment(AccountStore.self) private var store
     @State private var query = ""
+    @State private var pendingDeletion: Mark?
     private var matches: [Mark] {
         let notes = store.browsing.notes
         guard !query.isEmpty else { return notes }
@@ -270,7 +277,7 @@ struct NotesView: View {
                     }
                 } description: {
                     Text("阅读时选中文字，就能摘录或写下想法。").foregroundStyle(Glacier.detail)
-                } actions: { Button("逛逛书库") { store.select(1) }.padding(12).icePill(true) }
+                } actions: { BrowseLibraryButton() }
                 .background(Glacier.background.ignoresSafeArea())
             }
             else {
@@ -284,16 +291,16 @@ struct NotesView: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
                                 Label(title, image: mark.pin == true ? "eb-bookmark" : "eb-quote").font(.headline)
-                                Text(mark.heading ?? "").font(.caption).foregroundStyle(Glacier.detail)
+                                if let heading = mark.heading, !heading.isEmpty { Text(heading).font(.caption).foregroundStyle(Glacier.detail) }
                                 if let quote = mark.quote, !quote.isEmpty {
                                     Text(quote).foregroundStyle(Glacier.detail).lineLimit(5)
                                 }
                                 if let text = mark.text, !text.isEmpty { Text(text).foregroundStyle(Glacier.ink) }
                             }.padding(.vertical, 6)
                         }.buttonStyle(.plain).disabled(book == nil)
-                        .swipeActions {
+                        .swipeActions(allowsFullSwipe: false) {
                             Button("删除", role: .destructive) {
-                                store.change { $0.notes.removeAll { $0 == mark } }
+                                pendingDeletion = mark
                             }
                         }
                     }
@@ -304,7 +311,12 @@ struct NotesView: View {
                 .scrollDismissesKeyboard(.immediately)
                 .scrollContentBackground(.hidden).background(Glacier.background.ignoresSafeArea()).searchable(text: $query, prompt: "搜索书名、笔记或摘录")
             }
-        }.navigationTitle("读书笔记").navigationBarTitleDisplayMode(.inline)
+        }
+        .alert("删除这条记录？", isPresented: Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }), presenting: pendingDeletion) { mark in
+            Button("删除", role: .destructive) { store.change { $0.notes.removeAll { $0 == mark } } }
+            Button("取消", role: .cancel) {}
+        } message: { _ in Text("同步后，其他设备也会删除这条记录。") }
+        .navigationTitle("读书笔记").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -313,21 +325,24 @@ struct SearchResults: View {
     var body: some View {
         let books = store.catalog.search(store.query)
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Button { store.query = "" } label: { HStack { Glyph("arrow-left", 16); Text("返回") } }
+            HStack(spacing: 7) {
+                Text("搜索结果").font(.system(size: 20, weight: .bold)).foregroundStyle(Glacier.title)
+                Text(String(books.count)).monospacedDigit().foregroundStyle(Glacier.detail)
                 Spacer()
-                Button("浏览书库") { store.libraryQuery = store.query; store.select(1) }
-            }.font(.system(size: 14)).foregroundStyle(Glacier.detail)
-            Text("搜索结果").font(.system(size: 25, weight: .bold)).foregroundStyle(Glacier.title)
-            Text("“\(store.query)”　·　共 \(books.count) 项匹配").font(.footnote).foregroundStyle(Glacier.detail)
+                Button { store.browse(search: store.query) } label: {
+                    HStack(spacing: 5) { Glyph("sliders-horizontal", 16); Text("在书库筛选") }
+                        .foregroundStyle(Glacier.action).frame(minHeight: 44).contentShape(Rectangle())
+                }
+            }.font(.system(size: 14, weight: .medium)).buttonStyle(.plain)
             if books.isEmpty {
                 ContentUnavailableView {
                     Label("没有匹配的图书", image: "eb-search")
-                } actions: {
-                    Button("清空搜索") { store.query = "" }.padding(12).icePill(true)
+                } description: { Text("试试更短的书名、作者或标签。") }
+                actions: {
+                    Button { store.query = "" } label: { Text("清空搜索").padding(12).icePill(true).contentShape(Capsule()) }
+                        .buttonStyle(.plain)
                 }
-            }
-            else { BookGrid(books: books) }
-        }
+            } else { BookGrid(books: books) }
+        }.padding(.bottom, 20)
     }
 }

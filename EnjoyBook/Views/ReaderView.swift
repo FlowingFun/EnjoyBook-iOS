@@ -42,6 +42,10 @@ struct ReaderView: View {
     @State private var sheet: Panel?
     @State private var quote = ""
     @State private var thought = ""
+    @State private var originalQuote = ""
+    @State private var confirmDiscard = false
+    @State private var tocQuery = ""
+    @State private var pinFeedback = 0
     @State private var request = Destination()
     @State private var migration: Contents.Migration?
     @State private var targetPercent = 0.0
@@ -200,7 +204,10 @@ struct ReaderView: View {
                 .foregroundStyle(Color(uiColor: paper.ink))
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        SheetCloseButton(inToolbar: true) { sheet = nil }
+                        SheetCloseButton(inToolbar: true) {
+                            if panel == .note && draftChanged { confirmDiscard = true }
+                            else { sheet = nil }
+                        }
                     }
                 }
             }
@@ -211,6 +218,15 @@ struct ReaderView: View {
             .presentationBackground(paper.background)
             .tint(paper.accent)
             .presentationCornerRadius(paper.eink ? 12 : nil)
+            .interactiveDismissDisabled(panel == .note && draftChanged)
+            .alert("放弃这条未保存的笔记？", isPresented: $confirmDiscard) {
+                Button("继续编辑", role: .cancel) {}
+                Button("放弃", role: .destructive) {
+                    thought = ""
+                    quote = ""
+                    sheet = nil
+                }
+            }
             .scrollIndicators(.hidden)
             .presentationDragIndicator(.hidden)
             .presentationDetents([.height(panel == .jump ? 290 : panel == .settings ? 452 : 505), .large])
@@ -259,15 +275,18 @@ struct ReaderView: View {
     private var header: some View {
         HStack(spacing: 0) {
             Button { dismiss() } label: { Glyph("chevron-left", 24).frame(width: 46, height: 44) }.accessibilityLabel("返回")
-            Spacer()
+            Text(heading).font(.system(size: 14, weight: .medium)).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading).clipped()
             Button { store.toggle(book) } label: {
                 Glyph(store.state.shelf.contains(book.i) ? "library" : "book-plus", 23)
                     .frame(width: 46, height: 44)
-            }.accessibilityLabel("加入或移出书架")
+            }.accessibilityLabel(store.state.shelf.contains(book.i) ? "移出书架" : "加入书架")
+                .sensoryFeedback(.selection, trigger: store.state.shelf.contains(book.i))
             Button { togglePin() } label: {
                 Glyph("bookmark", 22).frame(width: 46, height: 44)
                     .background(paper.accent.opacity(pin == nil ? 0 : 0.15), in: Circle())
             }.disabled(loading || failure != nil).accessibilityLabel(pin == nil ? "添加书签" : "取消书签")
+                .sensoryFeedback(.selection, trigger: pinFeedback)
             ShareLink(item: book.t) { Glyph("share-2", 23).frame(width: 46, height: 44) }.accessibilityLabel("分享书名")
             Menu {
                 Button { sheet = .note } label: { Label("写笔记", image: "eb-square-pen") }.disabled(loading || failure != nil)
@@ -350,27 +369,34 @@ struct ReaderView: View {
                     if !editing { navigate(soughtPosition) }
                 }.tint(paper.sliderTint).accessibilityLabel("全书进度")
                 if !book.isAlbum {
-                    HStack {
-                        Button("上一章") { navigate(Destination(chapter: ch - 1)) }.disabled(ch == 0)
-                        Spacer()
-                        Text("第 \(index + 1) / \(toc.count) 章").foregroundStyle(paper.accent)
-                        Spacer()
-                        Button("下一章") { navigate(Destination(chapter: ch + 1)) }.disabled(ch + 1 == toc.count)
+                    stepRow("章", detail: "第 \(ch + 1) / \(toc.count) 章", first: ch == 0, last: ch + 1 >= toc.count) {
+                        navigate(Destination(chapter: ch + $0))
                     }
                 }
                 if !scroll || book.isAlbum {
-                    HStack {
-                        Button("上一页") { sheet = nil; turn(-1) }.disabled(ch == 0 && page == 0)
-                        Spacer()
-                        Text(book.isAlbum ? "\(ch + 1) / \(toc.count) 页" : "本章 \(page + 1) / \(pages.ranges.count) 页")
-                            .foregroundStyle(paper.accent)
-                        Spacer()
-                        Button("下一页") { sheet = nil; turn(1) }
-                            .disabled(ch + 1 == toc.count && (book.isAlbum || page + 1 == pages.ranges.count))
+                    let detail = book.isAlbum ? "\(ch + 1) / \(toc.count) 页" : "本章 \(page + 1) / \(pages.ranges.count) 页"
+                    stepRow("页", detail: detail, first: ch == 0 && page == 0,
+                            last: ch + 1 >= toc.count && (book.isAlbum || page + 1 >= pages.ranges.count)) {
+                        sheet = nil
+                        turn($0)
                     }
                 }
-            }.padding(20).font(.system(size: 14))
+            }.padding(.horizontal, 20).padding(.vertical, 12).font(.system(size: 14))
         }.navigationTitle("阅读进度").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func stepRow(_ unit: String, detail: String, first: Bool, last: Bool, move: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: 6) {
+            Button { move(-1) } label: { stepLabel("上一" + unit) }.disabled(first)
+            Text(detail).lineLimit(1).minimumScaleFactor(0.75).monospacedDigit()
+                .frame(maxWidth: .infinity).foregroundStyle(paper.accent)
+            Button { move(1) } label: { stepLabel("下一" + unit) }.disabled(last)
+        }
+    }
+
+    private func stepLabel(_ text: String) -> some View {
+        Text(text).fontWeight(.medium).frame(width: 70, height: 44)
+            .background(paper.accent.opacity(0.09), in: Capsule()).contentShape(Capsule())
     }
 
     private func navigate(_ destination: Destination) {
@@ -380,19 +406,52 @@ struct ReaderView: View {
     }
 
     private var contents: some View {
-        ScrollViewReader { proxy in
-            List(toc.indices, id: \.self) { index in
-                Button {
-                    navigate(Destination(chapter: index))
-                } label: {
-                    HStack {
-                        Text(toc[index].label)
-                        if index == ch { Spacer(); Glyph("book-open") }
+        let key = tocQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = toc.indices.filter { key.isEmpty || toc[$0].label.localizedCaseInsensitiveContains(key) }
+        return ScrollViewReader { proxy in
+            VStack(spacing: 0) {
+                if toc.count > 12 {
+                    HStack(spacing: 9) {
+                        Glyph("search", 17)
+                        TextField("搜索章节", text: $tocQuery, prompt: Text("搜索章节").foregroundColor(paper.accent))
+                            .submitLabel(.search).autocorrectionDisabled()
+                        if !tocQuery.isEmpty {
+                            Button { tocQuery = "" } label: { Glyph("x", 16).frame(width: 40, height: 44) }
+                                .accessibilityLabel("清空")
+                        } else {
+                            Button("当前") { proxy.scrollTo(ch, anchor: .center) }
+                                .font(.subheadline.weight(.medium)).frame(minWidth: 44, minHeight: 44)
+                        }
                     }
+                    .padding(.leading, 15).padding(.trailing, 6).frame(height: 44)
+                    .background(paper.accent.opacity(0.08), in: Capsule()).padding(.horizontal, 18).padding(.top, 4)
                 }
-                .listRowBackground(paper.eink ? Color(rgb: index == ch ? 0xD9DCD6 : 0xEAECE8) : nil)
-            }.onAppear { proxy.scrollTo(ch, anchor: .center) }
-        }.navigationTitle("目录").navigationBarTitleDisplayMode(.inline)
+                List(matches, id: \.self) { index in
+                    Button {
+                        navigate(Destination(chapter: index))
+                    } label: {
+                        HStack {
+                            Text(toc[index].label).fontWeight(index == ch ? .semibold : .regular)
+                            Spacer(minLength: 4)
+                            if index == ch { Glyph("book-open", 18) }
+                        }.frame(minHeight: 32).contentShape(Rectangle())
+                    }
+                    .accessibilityAddTraits(index == ch ? .isSelected : [])
+                    .listRowBackground(index == ch ? paper.accent.opacity(0.12) : paper.accent.opacity(0.035))
+                }
+                .overlay {
+                    if matches.isEmpty { Text("没有匹配的章节").foregroundStyle(paper.accent) }
+                }
+                .scrollDismissesKeyboard(.immediately)
+                .onAppear { proxy.scrollTo(ch, anchor: .center) }
+                .onChange(of: key) {
+                    if key.isEmpty { proxy.scrollTo(ch, anchor: .center) }
+                    else if let first = matches.first { proxy.scrollTo(first, anchor: .top) }
+                }
+            }
+        }
+        .onDisappear { tocQuery = "" }
+        .navigationTitle("目录").navigationBarTitleDisplayMode(.inline)
     }
 
     private func pickerRow(_ name: String, _ value: Binding<Bool>, _ first: String, _ second: String) -> some View {
@@ -518,11 +577,21 @@ struct ReaderView: View {
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
+    private var draftChanged: Bool { !thought.isEmpty || quote != originalQuote }
+    private var tooLong: Bool { quote.unicodeScalars.count > 4000 || thought.unicodeScalars.count > 4000 }
+    private var blankDraft: Bool {
+        quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        thought.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private var editor: some View {
         Form {
             Section("摘录") { TextField("摘录", text: $quote, prompt: Text("长按正文选文，或在此输入").foregroundColor(paper.accent), axis: .vertical) }
             Section("笔记") { TextField("笔记", text: $thought, prompt: Text("写下你的想法").foregroundColor(paper.accent), axis: .vertical).lineLimit(4...10) }
+            if tooLong { Text("摘录和笔记各限 4000 字，请缩短后保存。").foregroundStyle(paper.accent) }
         }.navigationTitle("写笔记").navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.interactively)
+        .onAppear { originalQuote = quote }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("保存") {
@@ -530,7 +599,7 @@ struct ReaderView: View {
                     sheet = nil
                     quote = ""
                     thought = ""
-                }.disabled((quote.isEmpty && thought.isEmpty) || quote.unicodeScalars.count > 4000 || thought.unicodeScalars.count > 4000)
+                }.disabled(blankDraft || tooLong)
             }
         }
     }
@@ -543,6 +612,7 @@ struct ReaderView: View {
     }
 
     private func togglePin() {
+        pinFeedback += 1
         if let pin { store.change { $0.notes.removeAll { $0 == pin } } }
         else { addNote(true) }
     }

@@ -18,6 +18,28 @@ final class AccountStore {
     var query = ""
     var libraryQuery = ""
     private(set) var navigationSession = UUID()
+    // Explicit shortcuts target a section's root. Ordinary tab switches preserve stacks.
+    private(set) var libraryRoute = UUID()
+    private(set) var shelfRoute = UUID()
+    private(set) var profileRoute = UUID()
+    var libraryCategory = "全部"
+
+    func browse(_ category: String = "全部", search: String = "") {
+        libraryCategory = category
+        libraryQuery = search
+        libraryRoute = UUID()
+        select(1)
+    }
+
+    func showShelf() {
+        shelfRoute = UUID()
+        select(2)
+    }
+
+    func showProfile() {
+        profileRoute = UUID()
+        select(3)
+    }
 
     func select(_ index: Int) {
         if index >= 2 && account == nil { login = true; return }
@@ -139,6 +161,7 @@ final class AccountStore {
 
     private func resetNavigation() {
         navigationSession = UUID()
+        libraryCategory = "全部"
         query = ""
         libraryQuery = ""
     }

@@ -29,6 +29,7 @@ struct BookGrid: View {
     @Environment(\.horizontalSizeClass) private var width
     let books: [Book]
     var compact = false
+    var selection: Binding<Set<String>>?
     private var columns: [GridItem] {
         if width == .regular { return [GridItem(.adaptive(minimum: 108, maximum: 150), spacing: 16, alignment: .top)] }
         return Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: compact ? 4 : 3)
@@ -36,33 +37,57 @@ struct BookGrid: View {
     var body: some View {
         LazyVGrid(columns: columns, spacing: 21) {
             ForEach(books) { book in
-                NavigationLink {
-                    BookDetail(book: book)
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        CoverImage(book: book).padding(.bottom, 5)
-                        Text(book.t).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                            .foregroundStyle(Glacier.ink)
-                        HStack(spacing: 4) {
-                            Text(book.a ?? book.sub ?? "佚名").lineLimit(1)
-                            if let pct = store.browsing.pos[book.i]?.pct, pct > 0 {
-                                Spacer(minLength: 0)
-                                Text(pct >= 100 ? "读完" : "\(pct)%")
-                                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                                    .fixedSize().foregroundStyle(Glacier.action)
-                                    .accessibilityLabel("已读百分之\(pct)")
-                            }
-                        }.font(.caption).foregroundStyle(Glacier.muted)
+                if let selection {
+                    let chosen = selection.wrappedValue.contains(book.i)
+                    Button {
+                        var ids = selection.wrappedValue
+                        if !ids.insert(book.i).inserted { ids.remove(book.i) }
+                        selection.wrappedValue = ids
+                    } label: {
+                        tile(book, chosen: chosen)
+                    }.buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : [])
+                } else {
+                    NavigationLink { BookDetail(book: book) } label: {
+                        tile(book, chosen: nil)
+                    }.buttonStyle(.plain)
+                    .contextMenu {
+                        Button(store.browsing.pos[book.i] == nil ? "开始阅读" : "继续阅读") { store.open(book) }
+                        ShelfButton(book: book)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                .contextMenu {
-                    Button("阅读") { store.open(book) }
-                    ShelfButton(book: book)
                 }
             }
         }
+    }
+
+    private func tile(_ book: Book, chosen: Bool?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            CoverImage(book: book)
+                .overlay(alignment: .bottomTrailing) {
+                    if let chosen {
+                        RoundedRectangle(cornerRadius: 5)
+                            .strokeBorder(chosen ? Glacier.action : .clear, lineWidth: 2)
+                        Circle().fill(chosen ? Glacier.action : .white)
+                            .overlay(Circle().strokeBorder(chosen ? .white : Glacier.detail.opacity(0.4), lineWidth: 1.5))
+                            .overlay { if chosen { Glyph("check", 16).foregroundStyle(.white) } }
+                            .frame(width: 24, height: 24).padding(6)
+                    }
+                }
+                .padding(.bottom, 4)
+            Text(book.t).font(.system(size: 14, weight: .semibold))
+                .lineLimit(2).fixedSize(horizontal: false, vertical: true).foregroundStyle(Glacier.ink)
+            HStack(spacing: 3) {
+                Text(book.a ?? book.sub ?? "佚名").lineLimit(1).minimumScaleFactor(0.88)
+                if let pct = store.browsing.pos[book.i]?.pct, pct > 0 {
+                    Spacer(minLength: 0)
+                    Text(pct >= 100 ? "读完" : "\(pct)%")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .fixedSize().foregroundStyle(Glacier.action)
+                        .accessibilityLabel("已读百分之\(pct)")
+                }
+            }.font(.caption).foregroundStyle(Glacier.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 
@@ -81,33 +106,55 @@ struct BookDetail: View {
     @Environment(AccountStore.self) private var store
     let book: Book
     var body: some View {
+        let saved = store.browsing.pos[book.i]
+        let onShelf = store.browsing.shelf.contains(book.i)
         ScrollView {
-            VStack(spacing: 16) {
-                CoverImage(book: book).frame(width: 148).padding(.vertical)
-                Text(book.t).font(.title2.bold()).multilineTextAlignment(.center)
-                Text([book.a, book.edition].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(Glacier.detail)
-                Tags(book: book)
+            VStack(spacing: 18) {
+                VStack(spacing: 10) {
+                    CoverImage(book: book).frame(width: 136).padding(.vertical, 8)
+                    Text(book.t).font(.title2.bold()).foregroundStyle(Glacier.title)
+                    let credit = [book.a, book.edition].compactMap { $0 }.joined(separator: " · ")
+                    if !credit.isEmpty { Text(credit).font(.subheadline).foregroundStyle(Glacier.detail) }
+                    Tags(book: book)
+                }.multilineTextAlignment(.center)
+                if let pct = saved?.pct, pct > 0 {
+                    Text(pct >= 100 ? "已读完" : "已读 \(pct)%").font(.subheadline.weight(.medium)).foregroundStyle(Glacier.action)
+                }
                 ViewThatFits(in: .horizontal) {
-                    HStack { actions }
-                    VStack { actions }
+                    HStack(spacing: 12) { actions(saved != nil, onShelf) }
+                    VStack(spacing: 10) { actions(saved != nil, onShelf) }
                 }.buttonStyle(.plain)
-                if let summary = book.summary { Text(summary).lineSpacing(7).padding(.vertical) }
+                if let summary = book.summary, !summary.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("内容简介").font(.headline).foregroundStyle(Glacier.title)
+                        Text(summary).font(.body).lineSpacing(6).foregroundStyle(Glacier.body).textSelection(.enabled)
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
+                        .background(.white.opacity(0.82), in: RoundedRectangle(cornerRadius: 18))
+                }
                 if let author = book.a {
                     let others = (store.catalog.byAuthor[author] ?? []).filter { $0.i != book.i }
                     if !others.isEmpty {
-                        Text("同一作者").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                        Text("同一作者").font(.headline).foregroundStyle(Glacier.title).frame(maxWidth: .infinity, alignment: .leading)
                         BookGrid(books: others)
                     }
                 }
-            }.padding(22).frame(maxWidth: 780)
-        }.navigationBarTitleDisplayMode(.inline).background(Glacier.background.ignoresSafeArea())
+            }.padding(18).frame(maxWidth: 760)
+        }.navigationTitle("图书详情").navigationBarTitleDisplayMode(.inline)
+            .background(Glacier.background.ignoresSafeArea())
     }
 
-    @ViewBuilder private var actions: some View {
-        Button(store.browsing.pos[book.i] == nil ? "开始阅读" : "继续阅读") {
-            store.open(book)
-        }.fixedSize().padding(.horizontal, 20).padding(.vertical, 12).icePill(true)
-        ShelfButton(book: book).fixedSize().padding(.horizontal, 14).padding(.vertical, 12).icePill(false)
+    @ViewBuilder private func actions(_ resume: Bool, _ onShelf: Bool) -> some View {
+        Button { store.open(book) } label: {
+            HStack(spacing: 7) { Glyph("book-open", 18); Text(resume ? "继续阅读" : "开始阅读") }
+                .font(.system(size: 15, weight: .semibold)).fixedSize()
+                .padding(.horizontal, 20).frame(height: 46).icePill(true).contentShape(Capsule())
+        }
+        Button { store.toggle(book) } label: {
+            HStack(spacing: 7) { Glyph(onShelf ? "check" : "book-plus", 18); Text(onShelf ? "已在书架" : "加入书架") }
+                .font(.system(size: 15, weight: .medium)).fixedSize()
+                .padding(.horizontal, 16).frame(height: 46).icePill(false).contentShape(Capsule())
+        }.accessibilityHint(onShelf ? "从书架移除" : "加入我的书架")
+            .sensoryFeedback(.selection, trigger: onShelf)
     }
 }
 

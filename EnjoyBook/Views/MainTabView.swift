@@ -13,9 +13,9 @@ struct MainTabView: View {
             }
             TabView(selection: $model.tab) {
                 root(HomeView()).tag(0)
-                root(LibraryView()).tag(1)
-                root(ShelfView()).tag(2)
-                root(SettingsView()).tag(3)
+                root(LibraryView()).id(store.libraryRoute).tag(1)
+                root(ShelfView()).id(store.shelfRoute).tag(2)
+                root(SettingsView()).id(store.profileRoute).tag(3)
             }
             .id(store.navigationSession)
             .safeAreaInset(edge: .bottom, spacing: 0) { BookDock() }

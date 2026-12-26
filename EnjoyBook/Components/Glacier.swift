@@ -129,19 +129,34 @@ struct SearchHeader: View {
                 TextField("搜索", text: query, prompt: Text("搜索书名、作者、标签").foregroundColor(Glacier.muted))
                     .focused($editing).onSubmit { editing = false }.submitLabel(.search).font(.system(size: 16))
                 if !query.wrappedValue.isEmpty {
-                    Button { query.wrappedValue = ""; editing = true } label: { Glyph("x", 16).frame(width: 32, height: 44).contentShape(Rectangle()) }.accessibilityLabel("清空")
+                    Button { query.wrappedValue = ""; editing = true } label: { Glyph("x", 16).frame(width: 40, height: 44).contentShape(Rectangle()) }.accessibilityLabel("清空")
                 }
                 if !library && !editing && query.wrappedValue.isEmpty {
                     Divider().frame(height: 16)
-                    Button("书库") { store.select(1) }.font(.system(size: 14, weight: .semibold)).foregroundStyle(Glacier.action)
+                    Button { store.browse() } label: {
+                        Text("书库").font(.system(size: 14, weight: .semibold)).foregroundStyle(Glacier.action)
+                            .frame(minWidth: 40, minHeight: 44).contentShape(Rectangle())
+                    }
                 }
-            }.padding(.horizontal, 16).frame(height: 44)
+            }.padding(.leading, 16).padding(.trailing, 9).frame(height: 44)
                 .liquid(Capsule())
-            Button { editing = false; store.select(3) } label: {
+            Button { editing = false; store.showProfile() } label: {
                 if store.account == nil { Glyph("user-round", 21).frame(width: 40, height: 40).icePill(true) }
                 else { ProfileFace(size: 40) }
             }.accessibilityLabel(store.account == nil ? "登录" : "我")
         }.buttonStyle(.plain).padding(.vertical, 8)
             .onDisappear { editing = false }
+    }
+}
+
+// The full colored surface is also the button's hit region.
+struct BrowseLibraryButton: View {
+    @Environment(AccountStore.self) private var store
+    var body: some View {
+        Button { store.browse() } label: {
+            HStack(spacing: 6) { Text("逛逛书库"); Glyph("arrow-right", 15) }
+                .font(.system(size: 15, weight: .semibold))
+                .padding(.horizontal, 20).frame(height: 44).icePill(true).contentShape(Capsule())
+        }.buttonStyle(.plain)
     }
 }

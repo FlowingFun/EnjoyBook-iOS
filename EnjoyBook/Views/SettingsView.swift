@@ -8,6 +8,10 @@ struct SettingsView: View {
     @State private var status = ""
     @State private var update: AvailableUpdate?
     @State private var working = false
+    @State private var checking = false
+    @State private var copied = false
+    @State private var inviteError = ""
+    @State private var confirmLogout = false
 
     var body: some View {
         ScrollView {
@@ -29,7 +33,7 @@ struct SettingsView: View {
                     }.padding(.vertical, 9)
                     HStack {
                         NavigationLink { RecentReadingView() } label: { metric("阅读分钟", store.browsing.time / 60) }
-                        Button { store.select(2) } label: { metric("书架藏书", store.browsing.shelf.count) }
+                        Button { store.showShelf() } label: { metric("书架藏书", store.browsing.shelf.count) }
                         NavigationLink { NotesView() } label: { metric("笔记与书签", store.browsing.notes.count) }
                     }.padding(.vertical, 18).liquid(RoundedRectangle(cornerRadius: 18))
                     WeekChart()
@@ -41,59 +45,85 @@ struct SettingsView: View {
                         if user.role == "admin" { invitations }
                     }.padding(.vertical, 12).liquid(RoundedRectangle(cornerRadius: 18))
                     Button {
-                        invite = ""
-                        Task { await store.logout() }
+                        confirmLogout = true
                     } label: {
                         HStack { Glyph("log-out", 17); Text("退出登录") }.font(.system(size: 15)).foregroundStyle(Glacier.detail)
                             .frame(height: 44)
-                    }.disabled(store.busy || store.saving)
+                    }.disabled(store.busy || store.saving || working || checking)
+                    .confirmationDialog("退出当前账号？", isPresented: $confirmLogout, titleVisibility: .visible) {
+                        Button("退出登录", role: .destructive) { Task { await store.logout() } }
+                        Button("取消", role: .cancel) {}
+                    }
                 }
                 .buttonStyle(.plain).padding(18).frame(maxWidth: 720)
             }
         }
         .sheet(isPresented: $avatar) { AvatarPanel().scrollIndicators(.hidden).preferredColorScheme(.light) }
-        .onChange(of: store.account?.uid) { invite = "" }
+        .onChange(of: store.account?.uid) {
+            invite = ""
+            inviteError = ""
+            copied = false
+            update = nil
+            status = ""
+        }
     }
 
     @ViewBuilder private var invitations: some View {
         Button {
             Task {
-                guard let api = store.client else { return }
+                guard !working, let api = store.client, let uid = store.account?.uid else { return }
                 working = true
+                inviteError = ""
                 defer { working = false }
                 do {
                     struct Code: Decodable { let code: String }
                     let result: Code = try await api.fetch("invite", method: "POST", body: Data("{}".utf8))
+                    guard uid == store.account?.uid else { return }
                     invite = result.code
-                } catch { status = error.localizedDescription }
+                    copied = false
+                } catch { if uid == store.account?.uid { inviteError = error.localizedDescription } }
             }
-        } label: { row("ticket", "生成邀请码") }.disabled(working)
+        } label: { row("ticket", working ? "正在生成…" : "生成邀请码") }.disabled(working)
+        if !inviteError.isEmpty { Text(inviteError).font(.footnote).foregroundStyle(Glacier.error) }
         if !invite.isEmpty {
-            Text(invite).font(.body.monospaced()).textSelection(.enabled)
-            Button("复制邀请码") { UIPasteboard.general.string = invite }
-            Text("7 天内有效，仅可使用一次。").font(.caption)
+            VStack(spacing: 4) {
+                Text(invite).font(.subheadline.monospaced()).textSelection(.enabled).minimumScaleFactor(0.8).lineLimit(1)
+                Button(copied ? "已复制" : "复制邀请码") {
+                    UIPasteboard.general.string = invite
+                    copied = true
+                }.font(.subheadline.bold()).frame(height: 44).foregroundStyle(Glacier.action)
+                Text("7 天内有效，仅可使用一次。").font(.caption).foregroundStyle(Glacier.detail)
+            }.padding(12).frame(maxWidth: .infinity)
+            .background(Glacier.ice.opacity(0.36), in: RoundedRectangle(cornerRadius: 14)).padding(.horizontal, 18)
         }
     }
 
     @ViewBuilder private var updates: some View {
         Button {
             Task {
-                guard let site = store.client?.site else { return }
+                guard !checking, let site = store.client?.site else { return }
+                checking = true
+                status = ""
+                update = nil
+                defer { checking = false }
                 do {
                     update = try await AppUpdateChecker.check(site: site)
                     status = update == nil ? "已是最新版本" : ""
                 } catch { status = "更新源暂不可用" }
             }
-        } label: { row("smartphone", "检查更新 · " + AppUpdateChecker.currentVersion) }
-        if let update { Link("安装 \(update.version)", destination: update.sourcePageURL) }
-        if !status.isEmpty { Text(status).foregroundStyle(Glacier.detail) }
+        } label: { row("smartphone", checking ? "正在检查…" : "检查更新", detail: AppUpdateChecker.currentVersion) }
+        .disabled(checking)
+        if let update { Link("安装 \(update.version)", destination: update.sourcePageURL)
+            .font(.subheadline.bold()).padding(.horizontal, 22).frame(height: 44).icePill(true) }
+        if !status.isEmpty { Text(status).font(.footnote).foregroundStyle(Glacier.detail).padding(.bottom, 10) }
     }
 
-    private func row(_ icon: String, _ name: String) -> some View {
+    private func row(_ icon: String, _ name: String, detail: String? = nil) -> some View {
         HStack(spacing: 13) {
             Glyph(icon, 18)
             Text(name).font(.system(size: 15)).foregroundStyle(Glacier.ink)
             Spacer()
+            if let detail { Text(detail).font(.footnote.monospacedDigit()).foregroundStyle(Glacier.detail) }
             Glyph("chevron-right", 17).foregroundStyle(Glacier.muted)
         }.padding(.horizontal, 22).frame(height: 52).contentShape(Rectangle())
     }
@@ -127,7 +157,7 @@ struct ReadingRankView: View {
                             Text("从第一本书开始").font(.title3.bold())
                         }
                     } description: { Text("打开任意图书开始阅读，你的阅读进度榜单会自动生成。") }
-                    actions: { Button("逛逛书库") { store.select(1) }.padding(12).icePill(true) }
+                    actions: { BrowseLibraryButton() }
                     .padding(.top, 70)
                 }
                 ForEach(books.indices, id: \.self) { index in

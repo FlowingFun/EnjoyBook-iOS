@@ -17,7 +17,11 @@ struct HomeView: View {
                             Recommendation(book: book)
                         }
                         HStack(spacing: 8) {
-                            Button { store.select(1) } label: { shortcut("分类") }
+                            Menu {
+                                ForEach(LibraryView.categories, id: \.self) { category in
+                                    Button(category == "全部" ? "全部图书" : category) { store.browse(category) }
+                                }
+                            } label: { shortcut("分类", menu: true) }
                             NavigationLink { CollectionList(kind: "chart") } label: { shortcut("榜单") }
                             NavigationLink { CollectionList(kind: "topic") } label: { shortcut("书单") }
                             NavigationLink { AuthorsView() } label: { shortcut("作者") }
@@ -43,8 +47,8 @@ struct HomeView: View {
         }
     }
 
-    private func shortcut(_ name: String) -> some View {
-        HStack(spacing: 3) { Text(name); Glyph("chevron-right", 11).foregroundStyle(Glacier.muted) }
+    private func shortcut(_ name: String, menu: Bool = false) -> some View {
+        HStack(spacing: 3) { Text(name); Glyph(menu ? "chevron-down" : "chevron-right", 11).foregroundStyle(Glacier.muted) }
             .font(.system(size: 13)).frame(maxWidth: .infinity).frame(height: 32).icePill(false)
             .frame(minHeight: 44).contentShape(Rectangle())
     }
@@ -54,7 +58,7 @@ struct HomeView: View {
             Spacer()
             Text(link).font(.system(size: 13))
             Glyph("chevron-right", 12)
-        }.foregroundStyle(Glacier.muted).padding(.top, 5)
+        }.foregroundStyle(Glacier.muted).frame(minHeight: 38).contentShape(Rectangle())
     }
 }
 
@@ -174,7 +178,7 @@ private struct TopicCard: View {
                 }
             }.frame(width: 84, alignment: .leading)
             VStack(alignment: .leading, spacing: 4) {
-                Text(list.title).font(.system(size: 16, weight: .bold)).foregroundStyle(Glacier.title).lineLimit(1)
+                Text(list.title).font(.system(size: 16, weight: .bold)).foregroundStyle(Glacier.title).lineLimit(2)
                 Text(list.subtitle ?? "").font(.system(size: 12)).lineLimit(2).foregroundStyle(Glacier.detail)
                 Text("\(list.items.count) 部精选").font(.caption.bold()).foregroundStyle(Glacier.action)
             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -240,7 +244,7 @@ struct BookRow: View {
                     Tags(book: book)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            Glyph("chevron-right", 14)
+            Glyph(resume ? "book-open" : "chevron-right", resume ? 17 : 14).padding(.top, 4)
         }.foregroundStyle(Glacier.detail).padding(.vertical, 15).contentShape(Rectangle())
     }
 }
@@ -267,19 +271,19 @@ struct CollectionPage: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text(list.subtitle ?? list.title).font(.system(size: 14)).foregroundStyle(Glacier.detail)
+                    Text(list.subtitle ?? list.title).font(.system(size: 14)).foregroundStyle(Glacier.detail).lineSpacing(3)
                     Spacer()
-                    Text("共 \(list.items.count) 部").font(.caption.bold()).foregroundStyle(Glacier.action)
+                    Text("共 \(list.items.count) 部").font(.caption.bold()).fixedSize().foregroundStyle(Glacier.action)
                 }.padding(.vertical, 12)
                 ForEach(list.items.indices, id: \.self) { i in
                     if let book = store.book(list.items[i].i) {
                         BookRow(book: book, order: list.kind == "chart" ? i + 1 : nil, note: list.items[i].note)
-                        Divider()
+                        if i + 1 < list.items.count { Divider().padding(.leading, 74) }
                     }
                 }
             }.padding(.horizontal, 18).background(.white.opacity(0.84), in: RoundedRectangle(cornerRadius: 20))
                 .padding(16).frame(maxWidth: 760)
-        }.navigationTitle(list.title).background(Glacier.background.ignoresSafeArea())
+        }.navigationTitle(list.title).navigationBarTitleDisplayMode(.inline).background(Glacier.background.ignoresSafeArea())
     }
 }
 
@@ -297,7 +301,7 @@ struct AuthorsView: View {
                 HStack {
                     Glyph("search", 17)
                     TextField("搜索作者或作品", text: $query, prompt: Text("搜索作者或作品").foregroundColor(Glacier.muted)).font(.system(size: 16))
-                    if !query.isEmpty { Button { query = "" } label: { Glyph("x", 16) }.accessibilityLabel("清空") }
+                    if !query.isEmpty { Button { query = "" } label: { Glyph("x", 16).frame(width: 40, height: 44).contentShape(Rectangle()) }.accessibilityLabel("清空") }
                 }.foregroundStyle(Glacier.detail).padding(.horizontal, 16).frame(height: 44).liquid(Capsule())
                 CatalogMenu(selection: $filter,
                             options: ["全部","多作名家","中国文学","外国文学","人文社科","科幻悬疑","古典与艺术"],
@@ -306,7 +310,7 @@ struct AuthorsView: View {
                     ContentUnavailableView {
                         Label("没有匹配的作者", image: "eb-search")
                     } actions: {
-                        Button("查看全部作者") { query = ""; filter = "全部" }.padding(12).icePill(true)
+                        Button { query = ""; filter = "全部" } label: { Text("查看全部作者").padding(12).icePill(true) }.buttonStyle(.plain)
                     }
                 }
                 ForEach(names, id: \.self) { author in
@@ -327,7 +331,8 @@ struct AuthorsView: View {
                                     Text(first.cat ?? "").font(.caption).foregroundStyle(Glacier.muted)
                                 }
                                 Spacer(minLength: 0)
-                                Text("\(books.count) 部").font(.caption.bold()).foregroundStyle(Glacier.detail)
+                                Text("\(books.count) 部").font(.caption.bold()).fixedSize().foregroundStyle(Glacier.action)
+                                Glyph("chevron-right", 14).foregroundStyle(Glacier.muted)
                             }.padding(14).background(.white.opacity(0.85), in: RoundedRectangle(cornerRadius: 17))
                         }.buttonStyle(.plain)
                     }
