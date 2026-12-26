@@ -29,6 +29,8 @@ struct ReaderView: View {
     @State private var quote = ""
     @State private var thought = ""
     @State private var request = Destination()
+    @State private var migration: Contents.Migration?
+    @State private var targetPercent = 0.0
     @State private var zoomReset = UUID()
 
     private struct Destination: Equatable {
@@ -37,7 +39,7 @@ struct ReaderView: View {
         var anchor = 0.0
     }
     private enum Panel: Int, Identifiable {
-        case contents, note, settings
+        case contents, note, settings, colors, jump, notes
         var id: Int { rawValue }
     }
     private var book: Book { reading.book }
@@ -58,7 +60,7 @@ struct ReaderView: View {
                 ZStack {
                     if let failure {
                         ContentUnavailableView {
-                            Label("暂时无法打开", systemImage: "book.closed")
+                            Label("暂时无法打开", image: "eb-book-open")
                         } description: {
                             Text(failure)
                         } actions: {
@@ -84,7 +86,7 @@ struct ReaderView: View {
             else if book.isAlbum { Button("退出专注") { focus = false } }
         }
         .foregroundStyle(Color(uiColor: paper.ink))
-        .tint(Color(uiColor: paper.ink))
+        .tint(paper.accent)
         .background(paper.background.ignoresSafeArea())
         .overlay { Color.black.opacity(shade).ignoresSafeArea().allowsHitTesting(false) }
         .preferredColorScheme(paper.night ? .dark : .light)
@@ -99,47 +101,101 @@ struct ReaderView: View {
                 case .contents: contents
                 case .note: editor
                 case .settings: settings
+                case .colors: colors
+                case .jump: jump
+                case .notes: notes
                 }
             }
+            .tint(paper.accent)
             .presentationDetents([.medium, .large])
         }
     }
 
     private var header: some View {
-        HStack {
-            Button("返回", systemImage: "chevron.left") { dismiss() }
+        HStack(spacing: 10) {
+            Button { dismiss() } label: { Glyph("chevron-left", 24).frame(width: 36, height: 44) }.accessibilityLabel("返回")
+            Text(heading).font(.caption).lineLimit(1)
             Spacer()
-            Text(heading).font(.subheadline).lineLimit(1)
-            Spacer()
+            ShelfButton(book: book).labelStyle(.iconOnly)
+            Button { togglePin() } label: {
+                Glyph("bookmark", 22).frame(width: 36, height: 36)
+                    .background(paper.accent.opacity(pin == nil ? 0 : 0.15), in: Circle())
+            }.disabled(loading || failure != nil).accessibilityLabel(pin == nil ? "添加书签" : "取消书签")
+            ShareLink(item: book.t) { Glyph("share-2", 21) }.accessibilityLabel("分享书名")
             Menu {
-                ShelfButton(book: book)
-                Button("专注阅读", systemImage: "viewfinder") { focus = true }
+                Button { sheet = .note } label: { Label("写笔记", image: "eb-square-pen") }.disabled(loading || failure != nil)
+                Button { focus = true } label: { Label("专注阅读", image: "eb-maximize") }
                 if book.isAlbum { Button("恢复整页") { zoomReset = UUID() } }
-            } label: { Label("更多", systemImage: "ellipsis.circle") }
-        }.labelStyle(.iconOnly).padding(.horizontal, 20).frame(height: 44)
+            } label: { Glyph("ellipsis", 24) }.accessibilityLabel("更多")
+        }.foregroundStyle(paper.accent).padding(.horizontal, 16).frame(height: 44)
+    }
+
+    private func tool(_ icon: String, _ title: String, _ panel: Panel) -> some View {
+        Button {
+            targetPercent = Double(progress)
+            sheet = panel
+        } label: {
+            VStack(spacing: 4) {
+                Glyph(icon, 22)
+                Text(title).font(.system(size: 11))
+            }.frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+        }
     }
 
     private var footer: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 4) {
             if let issue = store.syncIssue { Text(issue).font(.caption) }
             HStack {
-                Button("上一页", systemImage: "chevron.left") { turn(-1) }
+                Button { turn(-1) } label: { Glyph("chevron-left").frame(width: 44, height: 36) }.accessibilityLabel("上一页")
                 Spacer()
                 if !book.isAlbum && !scroll { Text("\(page + 1) / \(pages.ranges.count)  ·") }
                 Text("\(progress)%")
                 Spacer()
-                Button("下一页", systemImage: "chevron.right") { turn(1) }
-            }.font(.subheadline.monospacedDigit()).padding(.horizontal)
-            HStack {
-                Button("目录", systemImage: "list.bullet") { sheet = .contents }
-                Spacer()
-                Button("排版与主题", systemImage: "textformat.size") { sheet = .settings }
-                Spacer()
-                Button("书签", systemImage: pin == nil ? "bookmark" : "bookmark.fill") { togglePin() }
-                Spacer()
-                Button("笔记", systemImage: "square.and.pencil") { sheet = .note }
-            }.font(.title3).padding(.horizontal, 12).padding(.vertical, 5).modifier(ReaderBar())
-        }.labelStyle(.iconOnly).controlSize(.large).buttonStyle(.borderless).padding(.horizontal, 18).padding(.bottom, 8)
+                Button { turn(1) } label: { Glyph("chevron-right").frame(width: 44, height: 36) }.accessibilityLabel("下一页")
+            }.font(.caption.monospacedDigit())
+            HStack(spacing: 0) {
+                tool("list", "目录", .contents)
+                tool("notebook-pen", "笔记", .notes)
+                tool("sliders-horizontal", "进度", .jump)
+                tool("palette", "主题", .colors)
+                tool(book.isAlbum ? "zoom-in" : "type", book.isAlbum ? "图页" : "文字", .settings)
+            }.padding(.horizontal, 8).padding(.vertical, 6).modifier(ReaderBar())
+        }.foregroundStyle(paper.accent).buttonStyle(.plain).padding(.horizontal, 16).padding(.bottom, 6)
+    }
+
+    private var notes: some View {
+        List {
+            Button { sheet = .note } label: { Label("写笔记", image: "eb-square-pen") }
+            ForEach(store.state.notes.filter { $0.i == book.i }, id: \.self) { mark in
+                Button {
+                    sheet = nil
+                    if let content {
+                        let doc = Contents(chapters: toc, chapter: content, migration: migration)
+                        let point = doc.locate(mark, in: book)
+                        request = Destination(chapter: point.0, anchor: point.1)
+                    } else {
+                        request = Destination(chapter: mark.ch)
+                    }
+                } label: {
+                    Label(mark.text?.isEmpty == false ? mark.text ?? "" : mark.quote ?? "",
+                          image: mark.pin == true ? "eb-bookmark" : "eb-quote")
+                }
+            }
+        }.navigationTitle("笔记与书签").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var jump: some View {
+        Form {
+            Slider(value: $targetPercent, in: 0...100, step: 1)
+            Button("跳至 \(Int(targetPercent))%") {
+                guard let last = toc.last else { return }
+                let at = Double(last.offset + last.n) * targetPercent / 100
+                let index = toc.lastIndex { Double($0.offset) <= at } ?? 0
+                let fraction = (at - Double(toc[index].offset)) / Double(max(1, toc[index].n))
+                sheet = nil
+                request = Destination(chapter: index, anchor: book.isAlbum ? 0 : min(1, max(0, fraction)))
+            }
+        }.navigationTitle("阅读进度").navigationBarTitleDisplayMode(.inline)
     }
 
     private var contents: some View {
@@ -151,21 +207,40 @@ struct ReaderView: View {
                 } label: {
                     HStack {
                         Text(toc[index].label)
-                        if index == ch { Spacer(); Image(systemName: "checkmark") }
+                        if index == ch { Spacer(); Glyph("book-open") }
                     }
                 }
             }.onAppear { proxy.scrollTo(ch, anchor: .center) }
         }.navigationTitle("目录").navigationBarTitleDisplayMode(.inline)
     }
 
+    private var colors: some View {
+        Form {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 14) {
+                ForEach([0, 1, 3, 2, 4, 5, 6, 7], id: \.self) { i in
+                    let sample = Paper.colors[i]
+                    Button {
+                        theme = i
+                    } label: {
+                        VStack(spacing: 6) {
+                            Circle().fill(Color(rgb: sample.paper)).frame(width: 44, height: 44)
+                                .overlay(Circle().stroke(.gray.opacity(0.35)))
+                                .overlay { if theme == i { Glyph("check").foregroundStyle(Color(rgb: sample.ink)) } }
+                            Text(sample.name).font(.caption)
+                        }
+                    }.buttonStyle(.plain).accessibilityAddTraits(theme == i ? .isSelected : [])
+                }
+            }.padding(.vertical, 10)
+            LabeledContent("亮度") { Slider(value: $shade, in: 0...0.65).environment(\.layoutDirection, .rightToLeft) }
+        }.navigationTitle("阅读主题").navigationBarTitleDisplayMode(.inline)
+    }
+
     private var settings: some View {
         Form {
-            Picker("纸色", selection: $theme) {
-                Text("雪白").tag(0)
-                Text("暖纸").tag(1)
-                Text("夜间").tag(2)
-            }.pickerStyle(.segmented)
-            LabeledContent("亮度") { Slider(value: $shade, in: 0...0.65).environment(\.layoutDirection, .rightToLeft) }
+            if book.isAlbum {
+                Button("恢复整页") { zoomReset = UUID(); sheet = nil }
+                Text("双指缩放，拖动查看细节。")
+            }
             if !book.isAlbum {
                 Stepper("字号  \(Int(fontSize))", value: $fontSize, in: 14...34)
                 Stepper("行距  \(Int(gap))", value: $gap, in: 2...18)
@@ -264,6 +339,7 @@ struct ReaderView: View {
                     let doc: Contents = try await api.fetch("book/\(book.i)/toc" + query)
                     guard !doc.chapters.isEmpty else { throw ServiceError.corrupt }
                     toc = doc.chapters
+                    migration = doc.migration
                     (index, anchor) = doc.locate(reading.mark, in: book)
                     if doc.chapter.ch == index { initial = doc.chapter }
                 }

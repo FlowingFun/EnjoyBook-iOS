@@ -77,7 +77,7 @@ struct LibraryView: View {
                                 .padding(.horizontal, 12).frame(height: 34).icePill(sort != "推荐排序")
                         }
                     }.font(.system(size: 13))
-                    if books.isEmpty { ContentUnavailableView("没有匹配的图书", image: "eb-search") }
+                    if books.isEmpty { ContentUnavailableView { Label("没有匹配的图书", image: "eb-search") } }
                     BookGrid(books: books, showCategory: true)
                 }.padding(.bottom, 20)
             }.scrollDismissesKeyboard(.immediately)
@@ -110,7 +110,7 @@ struct NotesView: View {
     @State private var query = ""
     var body: some View {
         Group {
-            if store.state.notes.isEmpty { ContentUnavailableView("还没有笔记与书签", image: "eb-notebook-pen") }
+            if store.state.notes.isEmpty { ContentUnavailableView { Label("还没有笔记与书签", image: "eb-notebook-pen") } }
             else {
                 List {
                     ForEach(store.state.notes, id: \.self) { mark in

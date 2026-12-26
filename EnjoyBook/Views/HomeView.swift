@@ -52,7 +52,7 @@ struct HomeView: View {
                         BookGrid(books: Array(store.catalog.books.sorted { ($0.added ?? 0) > ($1.added ?? 0) }.prefix(12)))
                     }.padding(.bottom, 20)
                 } else if store.searchResults.isEmpty {
-                    ContentUnavailableView("没有匹配的图书", image: "eb-search")
+                    ContentUnavailableView { Label("没有匹配的图书", image: "eb-search") }
                 } else { BookGrid(books: store.searchResults, showCategory: true) }
             }.scrollDismissesKeyboard(.immediately).refreshable { await store.connect() }
         }.padding(.horizontal, 18)

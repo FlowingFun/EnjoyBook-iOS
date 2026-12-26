@@ -7,15 +7,22 @@ struct Paper: Equatable {
     var theme: Int
     var serif: Bool
     var scrolling: Bool
-    var night: Bool { theme == 2 }
-    var ink: UIColor { night ? UIColor(white: 0.83, alpha: 1) : UIColor(white: 0.15, alpha: 1) }
-    var background: Color {
-        switch theme {
-        case 1: Color(red: 0.96, green: 0.93, blue: 0.86)
-        case 2: Color(red: 0.10, green: 0.11, blue: 0.13)
-        default: Color(red: 0.98, green: 0.985, blue: 0.99)
-        }
-    }
+    // Keep the original three identifiers for readers updating from 1.0.0.
+    static let colors: [(name: String, paper: Int, ink: Int, controls: Int)] = [
+        ("纯白", 0xFFFFFF, 0x212832, 0x444440),
+        ("暖笺", 0xF7F1DA, 0x342E22, 0x554A35),
+        ("夜读", 0x1C1C1F, 0xC6C6CA, 0xDEDDD8),
+        ("青竹", 0xD6EADB, 0x202E26, 0x354B3E),
+        ("墨水屏", 0xEAECE8, 0x1E201D, 0x2F322E),
+        ("雾蓝", 0xE1EAF3, 0x233549, 0x3C4850),
+        ("藕粉", 0xF3E3E0, 0x402B2B, 0x564343),
+        ("深海", 0x172536, 0xBCD0DF, 0xD5DCE0)
+    ]
+    private var index: Int { Self.colors.indices.contains(theme) ? theme : 0 }
+    var night: Bool { index == 2 || index == 7 }
+    var ink: UIColor { UIColor(Color(rgb: Self.colors[index].ink)) }
+    var accent: Color { Color(rgb: Self.colors[index].controls) }
+    var background: Color { Color(rgb: Self.colors[index].paper) }
 }
 
 @MainActor

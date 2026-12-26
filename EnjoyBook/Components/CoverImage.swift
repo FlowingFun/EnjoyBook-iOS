@@ -62,8 +62,8 @@ struct ShelfButton: View {
     let book: Book
     var body: some View {
         let onShelf = store.state.shelf.contains(book.i)
-        Button(onShelf ? "移出书架" : "加入书架", image: onShelf ? "eb-library" : "eb-book-plus") {
-            store.toggle(book)
+        Button { store.toggle(book) } label: {
+            Label(onShelf ? "移出书架" : "加入书架", image: onShelf ? "eb-library" : "eb-book-plus")
         }
     }
 }

@@ -23,6 +23,7 @@
 		542BCE3DCB16E3757B83166D /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84844A8A4B8429B75A491480 /* SettingsView.swift */; };
 		7BFC566765CCA0C86C6DB5F1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B0CAE9DBF08723A33CE40815 /* Assets.xcassets */; };
 		BC2000000000000000000001 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = BC2000000000000000000002 /* LaunchScreen.storyboard */; };
+		BC3000000000000000000001 /* Lucide-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = BC3000000000000000000002 /* Lucide-LICENSE.txt */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -42,6 +43,7 @@
 		84844A8A4B8429B75A491480 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SettingsView.swift"; sourceTree = "<group>"; };
 		B0CAE9DBF08723A33CE40815 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		BC2000000000000000000002 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		BC3000000000000000000002 /* Lucide-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = Lucide-LICENSE.txt; sourceTree = "<group>"; };
 		CA029650853C7DDA3EFE477F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		8455DD6E5B4F18E5C3DFF340 /* EnjoyBook.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = EnjoyBook.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -74,6 +76,7 @@
 				62C3611D10A3A15BA64889D7 /* Views */,
 				B0CAE9DBF08723A33CE40815 /* Assets.xcassets */,
 				BC2000000000000000000002 /* LaunchScreen.storyboard */,
+				BC3000000000000000000002 /* Lucide-LICENSE.txt */,
 				CA029650853C7DDA3EFE477F /* Info.plist */,
 			);
 			path = EnjoyBook;
@@ -182,6 +185,7 @@
 			files = (
 				7BFC566765CCA0C86C6DB5F1 /* Assets.xcassets in Resources */,
 				BC2000000000000000000001 /* LaunchScreen.storyboard in Resources */,
+				BC3000000000000000000001 /* Lucide-LICENSE.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
