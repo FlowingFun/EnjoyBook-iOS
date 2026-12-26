@@ -38,7 +38,7 @@ struct Pages {
 
     init(_ chapter: Chapter, images: [Int: UIImage], paper: Paper, size: CGSize) {
         self.size = size
-        let font = (paper.serif ? UIFont(name: "SongtiSC-Regular", size: paper.size) : nil)
+        let font = (paper.serif ? UIFont(name: "NotoSerifCJKsc-Regular", size: paper.size) : nil)
             ?? UIFont.systemFont(ofSize: paper.size, weight: paper.bold ? .semibold : .regular)
         let style = NSMutableParagraphStyle()
         let height = paper.size * paper.lineHeight
@@ -252,5 +252,63 @@ struct PlateView: UIViewRepresentable {
             page.frame = CGRect(origin: .zero, size: size)
             view.contentSize = size
         }
+    }
+}
+
+struct PaperTexture: View {
+    static let names = ["素色", "书纸", "细麻", "点阵", "方格", "晨雾", "桉叶", "樱花", "海浪", "银杏", "飞燕", "薰衣草"]
+    static let washes = [0x8BA48A, 0xF4A3AA, 0x81B8C9, 0xEFBF60, 0x8194B1, 0xAC90C4]
+    private static let artwork = NSDataAsset(name: "Paper").flatMap { UIImage(data: $0.data) }
+    let pattern: Int
+    var preview = false
+    var night = false
+    var body: some View {
+        GeometryReader { box in
+            if pattern == 5 {
+                LinearGradient(colors: [Color(rgb: 0xF2BA76), .clear, Color(rgb: 0x819FCA)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing).opacity(preview ? 0.68 : 0.21)
+            } else if Self.washes.indices.contains(pattern - 6), let artwork = Self.artwork {
+                let index = pattern - 6
+                let color = Color(rgb: Self.washes[index])
+                let side = preview ? min(box.size.height, box.size.width) : min(300, box.size.width * 0.54)
+                LinearGradient(colors: [color, .clear, color], startPoint: .bottomLeading, endPoint: .topTrailing)
+                    .opacity(preview ? 0.34 : 0.13)
+                Image(uiImage: artwork).resizable().frame(width: side * 3, height: side * 2)
+                    .offset(x: -CGFloat(index % 3) * side, y: -CGFloat(index / 3) * side)
+                    .frame(width: side, height: side, alignment: .topLeading).clipped()
+                    .mask(LinearGradient(colors: [.white, .white.opacity(preview ? 1 : 0)],
+                                         startPoint: .bottomLeading, endPoint: .topTrailing))
+                    .opacity(preview ? 0.92 : 0.26)
+                    .blendMode(night ? .screen : .multiply)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: preview ? .center : .bottomLeading)
+            } else if (1...4).contains(pattern) {
+                Canvas { context, size in
+                    let ink = GraphicsContext.Shading.color(night ? .white : Color(rgb: 0x674C32))
+                    if pattern == 1 || pattern == 3 {
+                        let step: CGFloat = pattern == 1 ? 4 : 12
+                        var dots = Path()
+                        for y in stride(from: CGFloat(0), to: size.height, by: step) {
+                            for x in stride(from: CGFloat(0), to: size.width, by: step) {
+                                let phase = pattern == 1 ? sin(x * 19 + y * 7) * 2 : 0
+                                dots.addEllipse(in: CGRect(x: x + phase, y: y - phase, width: 1.4, height: 1.4))
+                            }
+                        }
+                        context.fill(dots, with: ink)
+                    } else {
+                        let step: CGFloat = pattern == 2 ? 4 : 20
+                        var grid = Path()
+                        for x in stride(from: CGFloat(0), to: size.width, by: step) {
+                            grid.move(to: CGPoint(x: x, y: 0))
+                            grid.addLine(to: CGPoint(x: x, y: size.height))
+                        }
+                        for y in stride(from: CGFloat(0), to: size.height, by: step) {
+                            grid.move(to: CGPoint(x: 0, y: y))
+                            grid.addLine(to: CGPoint(x: size.width, y: y))
+                        }
+                        context.stroke(grid, with: ink, lineWidth: 0.7)
+                    }
+                }.opacity(preview ? 0.28 : 0.08)
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }

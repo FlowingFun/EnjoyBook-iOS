@@ -54,10 +54,21 @@ extension ReaderView {
         loading = false
         layout()
         try? await Task.sleep(for: .milliseconds(600))
+        if mode == "read" {
+            precondition(UIFont(name: "NotoSerifCJKsc-Regular", size: 19) != nil)
+            precondition(pages.ranges.count >= 2)
+            precondition(pages.ranges.last.map { NSMaxRange($0) } == pages.text.length)
+            var previous = 0
+            for range in pages.ranges {
+                precondition(range.location == previous)
+                previous = NSMaxRange(range)
+            }
+        }
         focus = mode == "read" || mode == "read2"
         switch mode {
         case "readType": sheet = .settings
         case "readTheme": sheet = .colors
+        case "readPatterns": patterns = true; sheet = .colors
         case "readJump": sheet = .jump
         case "readTOC": sheet = .contents
         case "readNotes": sheet = .notes
@@ -107,9 +118,9 @@ xcodebuild -quiet -project EnjoyBook.xcodeproj -scheme EnjoyBook -configuration 
 xcrun simctl boot "$udid"
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" DerivedData/Build/Products/Debug-iphonesimulator/EnjoyBook.app
-for page in read read2 readMenu home library login shelf profile launch register detail search empty recent topics charts collection authors notes rank readType readTheme readJump readTOC readNotes readEditor; do
+for page in read read2 readMenu readType readTheme readPatterns readJump home library login shelf profile launch register detail search empty recent topics charts collection authors notes rank readTOC readNotes readEditor; do
     SIMCTL_CHILD_SCREEN="$page" xcrun simctl launch --terminate-running-process "$udid" app.enjoybook.ios
-    sleep 4
+    if [[ "$page" == read ]]; then sleep 12; else sleep 5; fi
     xcrun simctl io "$udid" screenshot "screens/$page.png"
     # Keep a small preview available in the build log if the artifact host is blocked.
     sips -Z 852 -s format jpeg -s formatOptions 85 "screens/$page.png" --out preview.jpg >/dev/null

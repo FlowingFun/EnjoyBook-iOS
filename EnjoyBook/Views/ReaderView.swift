@@ -12,6 +12,12 @@ struct ReaderView: View {
     @AppStorage("readerBold") private var bold = false
     @AppStorage("readerIndent") private var indent = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var systemScheme
+    @AppStorage("readerDay") private var dayPaper = 0
+    @AppStorage("readerNight") private var nightPaper = 2
+    @AppStorage("readerAutomatic") private var autoNight = false
+    @AppStorage("readerTexture") private var texture = 0
+    @State private var patterns = false
     @AppStorage("theme") private var theme = 0
     @AppStorage("serif") private var serif = false
     @AppStorage("scroll") private var scroll = false
@@ -125,9 +131,17 @@ struct ReaderView: View {
             }
         }
         .tint(paper.accent)
-        .background(paper.background.ignoresSafeArea())
+        .background {
+            paper.background.overlay(PaperTexture(pattern: texture, night: paper.night)).ignoresSafeArea()
+        }
         .overlay { Color.black.opacity(shade).ignoresSafeArea().allowsHitTesting(false) }
-        .preferredColorScheme(paper.night ? .dark : .light)
+        .preferredColorScheme(autoNight ? nil : (paper.night ? .dark : .light))
+        .onChange(of: systemScheme, initial: true) { _, scheme in
+            if autoNight { theme = scheme == .dark ? nightPaper : dayPaper }
+        }
+        .onChange(of: autoNight) { _, enabled in
+            if enabled { theme = systemScheme == .dark ? nightPaper : dayPaper }
+        }
         .accessibilityAction(.escape) { dismiss() }
         .onChange(of: paper) { layout() }
         .task(id: request) { await load(request) }
@@ -135,17 +149,29 @@ struct ReaderView: View {
         .onDisappear { Task { await store.flush() } }
         .sheet(item: $sheet) { panel in
             NavigationStack {
-                switch panel {
-                case .contents: contents
-                case .note: editor
-                case .settings: settings
-                case .colors: colors
-                case .jump: jump
-                case .notes: notes
+                Group {
+                    switch panel {
+                    case .contents: contents
+                    case .note: editor
+                    case .settings: settings
+                    case .colors: colors
+                    case .jump: jump
+                    case .notes: notes
+                    }
+                }
+                .scrollContentBackground(.hidden)
+                .background(paper.background.ignoresSafeArea())
+                .foregroundStyle(Color(uiColor: paper.ink))
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { sheet = nil } label: { Glyph("x", 17) }.accessibilityLabel("关闭")
+                    }
                 }
             }
             .tint(paper.accent)
-            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .presentationDetents([.height(panel == .jump ? 290 : panel == .settings ? 452 : 505), .large])
+            .presentationBackgroundInteraction(.disabled)
         }
     }
 
@@ -203,7 +229,10 @@ struct ReaderView: View {
 
     private var notes: some View {
         List {
-            Button { sheet = .note } label: { Label("写笔记", image: "eb-square-pen") }
+            Button { sheet = .note } label: { Label("写笔记", image: "eb-pen-line") }
+            if !store.state.notes.contains(where: { $0.i == book.i }) {
+                Text("本书还没有笔记").foregroundStyle(.secondary)
+            }
             ForEach(store.state.notes.filter { $0.i == book.i }, id: \.self) { mark in
                 Button {
                     sheet = nil
@@ -222,26 +251,61 @@ struct ReaderView: View {
         }.navigationTitle("笔记与书签").navigationBarTitleDisplayMode(.inline)
     }
 
+    private var soughtPosition: Destination {
+        guard let last = toc.last else { return Destination(chapter: ch) }
+        let at = Double(last.offset + last.n) * targetPercent / 100
+        let index = toc.lastIndex { Double($0.offset) <= at } ?? 0
+        let fraction = (at - Double(toc[index].offset)) / Double(max(1, toc[index].n))
+        return Destination(chapter: index, anchor: book.isAlbum ? 0 : min(1, max(0, fraction)))
+    }
+
     private var jump: some View {
-        Form {
-            Slider(value: $targetPercent, in: 0...100, step: 1)
-            Button("跳至 \(Int(targetPercent))%") {
-                guard let last = toc.last else { return }
-                let at = Double(last.offset + last.n) * targetPercent / 100
-                let index = toc.lastIndex { Double($0.offset) <= at } ?? 0
-                let fraction = (at - Double(toc[index].offset)) / Double(max(1, toc[index].n))
-                sheet = nil
-                request = Destination(chapter: index, anchor: book.isAlbum ? 0 : min(1, max(0, fraction)))
-            }
+        let index = soughtPosition.chapter ?? ch
+        return ScrollView {
+            VStack(spacing: 16) {
+                HStack {
+                    Text(toc.indices.contains(index) ? toc[index].heading : heading).lineLimit(1)
+                    Spacer()
+                    Text("\(Int(targetPercent))%").monospacedDigit()
+                }.font(.system(size: 16, weight: .medium))
+                Slider(value: $targetPercent, in: 0...100, step: 1) { editing in
+                    if !editing { navigate(soughtPosition) }
+                }.accessibilityLabel("全书进度")
+                if !book.isAlbum {
+                    HStack {
+                        Button("上一章") { navigate(Destination(chapter: ch - 1)) }.disabled(ch == 0)
+                        Spacer()
+                        Text("第 \(index + 1) / \(toc.count) 章").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("下一章") { navigate(Destination(chapter: ch + 1)) }.disabled(ch + 1 == toc.count)
+                    }
+                }
+                if !scroll || book.isAlbum {
+                    HStack {
+                        Button("上一页") { sheet = nil; turn(-1) }.disabled(ch == 0 && page == 0)
+                        Spacer()
+                        Text(book.isAlbum ? "\(ch + 1) / \(toc.count) 页" : "本章 \(page + 1) / \(pages.ranges.count) 页")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("下一页") { sheet = nil; turn(1) }
+                            .disabled(ch + 1 == toc.count && (book.isAlbum || page + 1 == pages.ranges.count))
+                    }
+                }
+            }.padding(20).font(.system(size: 14))
         }.navigationTitle("阅读进度").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func navigate(_ destination: Destination) {
+        sheet = nil
+        focus = true
+        request = destination
     }
 
     private var contents: some View {
         ScrollViewReader { proxy in
             List(toc.indices, id: \.self) { index in
                 Button {
-                    sheet = nil
-                    request = Destination(chapter: index)
+                    navigate(Destination(chapter: index))
                 } label: {
                     HStack {
                         Text(toc[index].label)
@@ -252,40 +316,127 @@ struct ReaderView: View {
         }.navigationTitle("目录").navigationBarTitleDisplayMode(.inline)
     }
 
-    private var colors: some View {
-        Form {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 14) {
-                ForEach([0, 1, 3, 2, 4, 5, 6, 7], id: \.self) { i in
-                    let sample = Paper.colors[i]
-                    Button {
-                        theme = i
-                    } label: {
-                        VStack(spacing: 6) {
-                            Circle().fill(Color(rgb: sample.paper)).frame(width: 44, height: 44)
-                                .overlay(Circle().stroke(.gray.opacity(0.35)))
-                                .overlay { if theme == i { Glyph("check").foregroundStyle(Color(rgb: sample.ink)) } }
-                            Text(sample.name).font(.caption)
-                        }
-                    }.buttonStyle(.plain).accessibilityAddTraits(theme == i ? .isSelected : [])
-                }
-            }.padding(.vertical, 10)
-            LabeledContent("亮度") { Slider(value: $shade, in: 0...0.65).environment(\.layoutDirection, .rightToLeft) }
-        }.navigationTitle("阅读主题").navigationBarTitleDisplayMode(.inline)
+    private func pickerRow(_ name: String, _ value: Binding<Bool>, _ first: String, _ second: String) -> some View {
+        HStack {
+            Text(name).frame(width: 42, alignment: .leading)
+            Picker(name, selection: value) {
+                Text(first).tag(false)
+                Text(second).tag(true)
+            }.pickerStyle(.segmented)
+        }.frame(minHeight: 42)
+    }
+
+    private func slider(_ name: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, _ step: Double) -> some View {
+        HStack {
+            Text(name).frame(width: 42, alignment: .leading)
+            Slider(value: value, in: range, step: step).accessibilityLabel(name)
+            Text(value.wrappedValue.formatted(.number.precision(.fractionLength(0...2))))
+                .foregroundStyle(.secondary).monospacedDigit().frame(width: 44, alignment: .trailing)
+        }.frame(minHeight: 38)
     }
 
     private var settings: some View {
-        Form {
-            if book.isAlbum {
-                Button("恢复整页") { zoomReset = UUID(); sheet = nil }
-                Text("双指缩放，拖动查看细节。")
+        ScrollView {
+            VStack(spacing: 9) {
+                if book.isAlbum {
+                    Button("恢复整页") { zoomReset = UUID(); sheet = nil }
+                    Text("双指缩放，拖动查看细节。")
+                } else {
+                    slider("字号", $fontSize, 15...32, 1)
+                    slider("行距", $lineHeight, 1.4...2.4, 0.05)
+                    slider("边距", $margin, 12...36, 2)
+                    pickerRow("字体", Binding(get: { !serif }, set: { serif = !$0 }), "宋体", "黑体")
+                    pickerRow("字重", $bold, "标准", "加深")
+                    pickerRow("首行", $indent, "顶格", "缩进")
+                }
+                Divider().padding(.vertical, 6)
+                HStack {
+                    Button { sheet = .colors } label: {
+                        HStack { Glyph("palette", 17); Text("阅读主题") }
+                    }
+                    Spacer()
+                    if !book.isAlbum {
+                        Button {
+                            scroll.toggle()
+                            focus = true
+                            sheet = nil
+                        } label: {
+                            HStack {
+                                Glyph(scroll ? "book-open" : "scroll-text", 17)
+                                Text(scroll ? "切换到翻页阅读" : "切换到滚动阅读")
+                            }
+                        }
+                    }
+                }.font(.system(size: 14)).frame(minHeight: 40)
+            }.font(.system(size: 15)).padding(20)
+        }.navigationTitle(book.isAlbum ? "图页" : "文字排版").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func choosePaper(_ index: Int) {
+        if index == 2 || index == 7 { nightPaper = index } else { dayPaper = index }
+        theme = index
+    }
+
+    private var colors: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                HStack {
+                    Glyph("sun-dim")
+                    Slider(value: Binding(get: { 1 - shade }, set: { shade = 1 - $0 }), in: 0.35...1, step: 0.01)
+                        .accessibilityLabel("阅读界面亮度")
+                    Glyph("sun")
+                    Text((1 - shade).formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+                }
+                Picker("主题选项", selection: $patterns) {
+                    Text("纸色").tag(false)
+                    Text("纹理").tag(true)
+                }.pickerStyle(.segmented)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 13), count: 4), spacing: 12) {
+                    ForEach(patterns ? Array(PaperTexture.names.indices) : [0, 1, 3, 2, 4, 5, 6, 7], id: \.self) { i in
+                        sample(i)
+                    }
+                }
+                Divider()
+                HStack {
+                    Button {
+                        autoNight = false
+                        choosePaper(paper.night ? dayPaper : nightPaper)
+                    } label: {
+                        HStack { Glyph(paper.night ? "sun" : "moon", 17); Text(paper.night ? "日间模式" : "夜间模式") }
+                    }
+                    Spacer()
+                    Toggle("跟随系统", isOn: $autoNight).fixedSize()
+                }
+            }.font(.system(size: 14)).padding(20)
+        }.navigationTitle("阅读主题").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func sample(_ index: Int) -> some View {
+        let selected = patterns ? texture == index : theme == index
+        let swatch = Paper.colors[patterns ? theme : index]
+        return Button {
+            if patterns { texture = index }
+            else {
+                if autoNight && ((index == 2 || index == 7) != (systemScheme == .dark)) { autoNight = false }
+                choosePaper(index)
             }
-            if !book.isAlbum {
-                Stepper("字号  \(Int(fontSize))", value: $fontSize, in: 14...34)
-                Slider(value: $lineHeight, in: 1.4...2.4, step: 0.05)
-                Toggle("宋体", isOn: $serif)
-                Toggle("滚动阅读", isOn: $scroll)
+        } label: {
+            VStack(spacing: 7) {
+                RoundedRectangle(cornerRadius: 10).fill(Color(rgb: swatch.paper))
+                    .frame(height: 44)
+                    .overlay {
+                        if patterns { PaperTexture(pattern: index, preview: true, night: paper.night) }
+                        else { Text("文").font(.custom("NotoSerifCJKsc-Regular", size: 20)).foregroundStyle(Color(rgb: swatch.ink)) }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(selected ? paper.accent : .gray.opacity(0.3), lineWidth: selected ? 2 : 1))
+                    .overlay(alignment: .bottomTrailing) {
+                        if selected { Glyph("check", 11).foregroundStyle(paper.background).padding(2).background(paper.accent, in: Circle()).padding(4) }
+                    }
+                Text(patterns ? PaperTexture.names[index] : swatch.name).font(.caption)
+                    .fontWeight(selected ? .semibold : .regular)
             }
-        }.navigationTitle("阅读设置").navigationBarTitleDisplayMode(.inline)
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var editor: some View {
