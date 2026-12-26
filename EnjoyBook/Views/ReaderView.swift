@@ -714,7 +714,7 @@ struct ReaderView: View {
                 }
                 break
             }
-            if target.pageTurn { refreshInk() }
+            if target.pageTurn && book.isAlbum { refreshInk() }
             save()
             prefetch()
         } catch {

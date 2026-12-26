@@ -91,3 +91,14 @@ precondition(!InkRefresh.everyPage.shouldRefresh(turn: 1, elapsed: .seconds(2), 
 precondition(!InkRefresh.everyPage.shouldRefresh(turn: 1, elapsed: .seconds(2), reduceMotion: false, dimFlashes: true))
 precondition(InkRefresh.everyPage.shouldRefresh(turn: 1, elapsed: .seconds(2), reduceMotion: false, dimFlashes: false))
 print("16-level ink, alpha, refresh cadence and accessibility passed")
+let indexed = try decoder.decode(Catalog.self, from: Data(#"""
+{"books":[{"i":"1","t":"测试","a":"作家","n":800,"rank":2,"tags":["标签"]},
+{"i":"2","t":"Café","a":"作家","n":500,"rank":1},{"i":"3","t":"其他","added":9,"a":"其他人"}]}
+"""#.utf8))
+precondition(indexed.search("CAFE").map(\.i) == ["2"])
+precondition(indexed.search("标签").map(\.i) == ["1"])
+precondition(indexed.search("", sort: "篇幅最短").map(\.i) == ["2","1","3"])
+precondition(indexed.search("作家", sort: "推荐排序").map(\.i) == ["2","1"])
+precondition(indexed.latest.first?.i == "3" && indexed.byID["1"]?.t == "测试")
+precondition(indexed.matchingAuthors("测试", filter: "多作名家") == ["作家"])
+print("Search, catalog ordering and author indexes passed")

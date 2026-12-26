@@ -28,9 +28,9 @@ struct SettingsView: View {
                         Spacer()
                     }.padding(.vertical, 9)
                     HStack {
-                        Button { store.shelfRecent = true; store.select(2) } label: { metric("阅读分钟", store.state.time / 60) }
-                        Button { store.shelfRecent = false; store.select(2) } label: { metric("书架藏书", store.state.shelf.count) }
-                        NavigationLink { NotesView() } label: { metric("笔记与书签", store.state.notes.count) }
+                        Button { store.shelfRecent = true; store.select(2) } label: { metric("阅读分钟", store.browsing.time / 60) }
+                        Button { store.shelfRecent = false; store.select(2) } label: { metric("书架藏书", store.browsing.shelf.count) }
+                        NavigationLink { NotesView() } label: { metric("笔记与书签", store.browsing.notes.count) }
                     }.padding(.vertical, 18).liquid(RoundedRectangle(cornerRadius: 18))
                     WeekChart()
                     VStack(spacing: 0) {
@@ -134,7 +134,7 @@ struct ReadingRankView: View {
         .background(Glacier.background.ignoresSafeArea()).navigationTitle("我的阅读榜单")
     }
 
-    private func progress(_ book: Book) -> Int { store.state.pos[book.i]?.pct ?? 0 }
+    private func progress(_ book: Book) -> Int { store.browsing.pos[book.i]?.pct ?? 0 }
 }
 
 private struct WeekChart: View {
@@ -177,7 +177,7 @@ struct ProfileFace: View {
     var preview: String?
     private var value: String {
         if let preview { return "preset:" + preview }
-        if case let .string(string) = store.state.prefs["avatar"] { return string }
+        if case let .string(string) = store.browsing.prefs["avatar"] { return string }
         return ""
     }
     var body: some View {
@@ -236,7 +236,7 @@ private struct AvatarPanel: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 15) {
                     ForEach(ProfileFace.palettes.indices, id: \.self) { i in
                         let color = ProfileFace.palettes[i]
-                        let active = store.state.prefs["avatar"] == .string("preset:" + color.id)
+                        let active = store.browsing.prefs["avatar"] == .string("preset:" + color.id)
                         Button { set("preset:" + color.id) } label: {
                             VStack {
                                 ProfileFace(size: 48, preview: color.id)

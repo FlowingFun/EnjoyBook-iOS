@@ -12,7 +12,7 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             if store.query.isEmpty {
-                VStack(alignment: .leading, spacing: 17) {
+                LazyVStack(alignment: .leading, spacing: 17) {
                     if let book = store.recent.first ?? store.catalog.books.first {
                         Recommendation(book: book)
                     }
@@ -40,14 +40,14 @@ struct HomeView: View {
                     }.glassGroup(spacing: 4)
                     BookGrid(books: featured, compact: true)
                     ForEach(["中国文学","外国文学","人文社科"], id: \.self) { item in
-                        let books = store.catalog.books.filter { $0.cat == item }
+                        let books = store.catalog.byCategory[item] ?? []
                         NavigationLink {
                             ScrollView { BookGrid(books: books).padding() }.navigationTitle(item)
                         } label: { heading(item, "查看全部") }
                         BookGrid(books: Array(books.prefix(4)), compact: true)
                     }
                     Text("最近上架").font(.system(size: 19, weight: .bold))
-                    BookGrid(books: Array(store.catalog.books.sorted { ($0.added ?? 0) > ($1.added ?? 0) }.prefix(12)))
+                    BookGrid(books: Array(store.catalog.latest.prefix(12)))
                 }.padding(.bottom, 20)
             } else { SearchResults() }
         }.scrollDismissesKeyboard(.immediately).refreshable { await store.connect() }
@@ -74,7 +74,7 @@ private struct Recommendation: View {
     let book: Book
     private var minutes: Int { store.week.reduce(0, +) / 60 }
     var body: some View {
-        let mark = store.state.pos[book.i]
+        let mark = store.browsing.pos[book.i]
         Button { store.open(book) } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -94,7 +94,7 @@ private struct Recommendation: View {
             .background {
                 ZStack {
                     Color.white
-                    AsyncImage(url: store.client?.site.appending(path: book.cover)) { image in
+                    CachedCover(url: store.client?.site.appending(path: book.cover)) { image in
                         image.resizable().scaledToFill().blur(radius: 24).opacity(0.45)
                     } placeholder: { Color.clear }
                     LinearGradient(colors: [.white, .white.opacity(0.83), .white.opacity(0.12)], startPoint: .leading, endPoint: .trailing)
@@ -224,21 +224,9 @@ struct AuthorsView: View {
     @Environment(AccountStore.self) private var store
     @State private var query = ""
     @State private var filter = "全部"
-    private var groups: [String: [Book]] {
-        Dictionary(grouping: store.catalog.books, by: { $0.a ?? "未知作者" })
-    }
-
     var body: some View {
-        let all = groups
-        let names = all.keys.filter { name in
-            let books = all[name] ?? []
-            let match = filter == "全部" || (filter == "多作名家" && books.count > 1) || books.contains { $0.cat == filter }
-            return match && (query.isEmpty || name.localizedCaseInsensitiveContains(query)
-                             || books.contains { $0.t.localizedCaseInsensitiveContains(query) })
-        }.sorted { a, b in
-            let lhs = all[a]?.count ?? 0, rhs = all[b]?.count ?? 0
-            return lhs == rhs ? a < b : lhs > rhs
-        }
+        let all = store.catalog.byAuthor
+        let names = store.catalog.matchingAuthors(query, filter: filter)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 Text("共 \(all.count) 位作者，收录 \(store.catalog.books.count) 部可读作品")

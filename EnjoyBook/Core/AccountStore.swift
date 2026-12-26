@@ -30,12 +30,18 @@ final class AccountStore {
     private(set) var busy = false
     private(set) var saving = false
     var login = false
-    var reading: Reading?
+    // Keep hidden tabs independent of every page-turn and timer tick.
+    private var frozen: ReaderState?
+    var browsing: ReaderState { frozen ?? state }
+    var reading: Reading? {
+        didSet { frozen = reading == nil ? nil : state }
+    }
     var message: String?
     var syncIssue: String?
     private var timer: Task<Void, Never>?
 
     var week: [Int] {
+        let days = browsing.days
         let calendar = Calendar(identifier: .gregorian)
         let now = Date.now
         let offset = (calendar.component(.weekday, from: now) + 5) % 7
@@ -44,16 +50,15 @@ final class AccountStore {
         date.dateFormat = "EEE MMM dd yyyy"
         return (0..<7).map { index in
             let day = calendar.date(byAdding: .day, value: index - offset, to: now) ?? now
-            return state.days[date.string(from: day)] ?? 0
+            return days[date.string(from: day)] ?? 0
         }
     }
 
     var recent: [Book] {
-        catalog.books.filter { state.pos[$0.i] != nil }.sorted {
-            (state.pos[$0.i]?.at ?? 0) > (state.pos[$1.i]?.at ?? 0)
-        }
+        let positions = browsing.pos
+        return positions.keys.sorted { (positions[$0]?.at ?? 0) > (positions[$1]?.at ?? 0) }.compactMap { book($0) }
     }
-    func book(_ id: String) -> Book? { catalog.books.first { $0.i == id } }
+    func book(_ id: String) -> Book? { catalog.byID[id] }
 
     func open(_ book: Book, at mark: Mark? = nil) {
         guard account != nil else { login = true; return }
@@ -75,6 +80,14 @@ final class AccountStore {
             do { user = try await api.fetch("state") }
             catch ServiceError.http(401) where credentials == nil { user = nil }
             let library: Catalog = try await api.fetch(user == nil ? "catalog" : "library")
+            await pendingWrite?.value
+            let pending: Pending?
+            if let user, let url = pendingURL(for: api, user: user) {
+                pending = await Task.detached(priority: .userInitiated) {
+                    guard let data = try? Data(contentsOf: url) else { return nil as Pending? }
+                    return try? JSONDecoder().decode(Pending.self, from: data)
+                }.value
+            } else { pending = nil }
             let changed = user?.uid != account?.uid || api.origin != client?.origin
             if changed { reading = nil }
             client = api
@@ -84,14 +97,11 @@ final class AccountStore {
             account = user
             state = user?.state ?? ReaderState()
             syncIssue = nil
-            if let user, let url = pendingURL,
-               let data = try? Data(contentsOf: url),
-               let pending = try? JSONDecoder().decode(Pending.self, from: data),
-               pending.base.uid == user.uid {
+            if let user, let pending, pending.base.uid == user.uid {
                 if pending.current != user.state {
                     state = pending.current.merged(over: user.state, since: pending.base.state)
                 }
-                if state == user.state { try? FileManager.default.removeItem(at: url) }
+                if state == user.state { persist() }
                 else { schedule() }
             }
             login = false
@@ -135,29 +145,43 @@ final class AccountStore {
         }
     }
 
-    private struct Pending: Codable {
+    private struct Pending: Codable, Sendable {
         let base: Account
         let current: ReaderState
     }
     // Keep only unsent reader state, isolated by service and user. Never persist chapters.
-    private var pendingURL: URL? {
-        guard let client, let account else { return nil }
+    @ObservationIgnored private var pendingWrite: Task<Void, Never>?
+    private func pendingURL(for client: APIClient, user account: Account) -> URL? {
         let key = Data(client.origin.utf8).base64EncodedString().replacingOccurrences(of: "/", with: "_")
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appending(path: "\(key)-\(account.uid).json")
     }
 
     private func persist() {
-        guard let account, let url = pendingURL else { return }
-        if state == account.state { try? FileManager.default.removeItem(at: url); return }
+        guard let account, let client, let url = pendingURL(for: client, user: account) else { return }
+        let item = Pending(base: account, current: state)
+        // Serialize atomic replacements. Superseded snapshots may be skipped before a write starts.
+        let previous = pendingWrite
+        previous?.cancel()
+        pendingWrite = Task { [weak self] in
+            await previous?.value
+            guard !Task.isCancelled else { return }
+            let saved = await Task.detached(priority: .utility) { Self.write(item, to: url) }.value
+            if !saved, !Task.isCancelled { self?.syncIssue = "本机暂存失败，正在尝试同步" }
+        }
+    }
+
+    nonisolated private static func write(_ item: Pending, to url: URL) -> Bool {
+        if item.current == item.base.state { try? FileManager.default.removeItem(at: url); return true }
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             var file = url
-            try JSONEncoder().encode(Pending(base: account, current: state))
+            try JSONEncoder().encode(item)
                 .write(to: url, options: [.atomic, .completeFileProtection])
             var flags = URLResourceValues()
             flags.isExcludedFromBackup = true
             try file.setResourceValues(flags)
-        } catch { syncIssue = "本机暂存失败，正在尝试同步" }
+            return true
+        } catch { return false }
     }
 
     func change(_ update: (inout ReaderState) -> Void) {
@@ -180,6 +204,7 @@ final class AccountStore {
         guard !saving, !busy, let client else { return }
         saving = true
         defer { saving = false }
+        await pendingWrite?.value
         do {
             for _ in 0..<3 {
                 guard var base = account, base.state != state else { syncIssue = nil; return }
@@ -187,12 +212,17 @@ final class AccountStore {
                 snapshot.state = state
                 struct Revision: Decodable { let rev: Int }
                 do {
-                    let result: Revision = try await client.fetch("state", method: "PUT", body: JSONEncoder().encode(snapshot))
+                    let body = try await Task.detached(priority: .utility) { [snapshot] in
+                        try JSONEncoder().encode(snapshot)
+                    }.value
+                    let result: Revision = try await client.fetch("state", method: "PUT", body: body)
+                    guard account?.uid == base.uid else { return }
                     base.rev = result.rev
                     base.state = snapshot.state
                     account = base
                 } catch ServiceError.http(409) {
                     let fresh: Account = try await client.fetch("state")
+                    guard account?.uid == base.uid else { return }
                     guard fresh.uid == base.uid else { throw ServiceError.http(401) }
                     state = state.merged(over: fresh.state, since: base.state)
                     account = fresh

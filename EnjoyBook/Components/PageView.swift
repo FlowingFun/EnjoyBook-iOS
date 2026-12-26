@@ -239,7 +239,7 @@ struct PageSpread: View {
     private func position(_ i: Int) -> CGFloat {
         if i < page { return -width + max(0, displacement) }
         if i > page { return 0 }
-        if page + 1 == pages.ranges.count { return min(0, displacement * 0.12) }
+        if page + 1 == pages.ranges.count { return 0 }
         return min(0, displacement)
     }
     private var neighbors: Range<Int> {

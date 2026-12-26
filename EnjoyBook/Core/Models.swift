@@ -1,8 +1,80 @@
 import Foundation
 
-struct Catalog: Decodable {
+struct Catalog: Decodable, Sendable {
     let books: [Book]
     let collections: [CollectionInfo]?
+    let byID: [String: Book]
+    let byAuthor: [String: [Book]]
+    let byCategory: [String: [Book]]
+    let authors: [String]
+    let latest: [Book]
+    private let recommended: [Book]
+    private let shortest: [Book]
+    private let fields: [String: String]
+    private let authorFields: [String: String]
+
+    enum CodingKeys: CodingKey { case books, collections }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(books: try c.decode([Book].self, forKey: .books),
+                  collections: try c.decodeIfPresent([CollectionInfo].self, forKey: .collections))
+    }
+
+    // Built once during API decoding, not during a SwiftUI body or a scroll.
+    init(books: [Book], collections: [CollectionInfo]?) {
+        self.books = books
+        self.collections = collections
+        byID = Dictionary(books.map { ($0.i, $0) }, uniquingKeysWith: { first, _ in first })
+        byCategory = Dictionary(grouping: books, by: { $0.cat ?? "" })
+        let groups = Dictionary(grouping: books, by: { $0.a ?? "未知作者" })
+        byAuthor = groups
+        authors = groups.keys.sorted {
+            let lhs = groups[$0]?.count ?? 0, rhs = groups[$1]?.count ?? 0
+            return lhs == rhs ? $0 < $1 : lhs > rhs
+        }
+        authorFields = groups.mapValues { list in
+            Self.normalize(([list.first?.a ?? "未知作者"] + list.map(\.t)).joined(separator: "\n"))
+        }
+        fields = byID.mapValues { book in
+            let parts = [book.t, book.a, book.sub, book.edition].compactMap { $0 } + (book.tags ?? [])
+            return Self.normalize(parts.joined(separator: " "))
+        }
+        latest = books.sorted { ($0.added ?? 0) > ($1.added ?? 0) }
+        shortest = books.sorted { ($0.n ?? Int.max) < ($1.n ?? Int.max) }
+        recommended = books.sorted { a, b in
+            let foreign = (a.lang ?? "zh") != "zh"
+            if foreign != ((b.lang ?? "zh") != "zh") { return !foreign }
+            if a.rank != b.rank { return (a.rank ?? Int.max) < (b.rank ?? Int.max) }
+            return (a.added ?? 0) > (b.added ?? 0)
+        }
+    }
+
+    private static func normalize(_ input: String) -> String {
+        input.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
+    }
+
+    func search(_ query: String, sort: String? = nil) -> [Book] {
+        let ordered: [Book]
+        switch sort {
+        case "推荐排序": ordered = recommended
+        case "篇幅最短": ordered = shortest
+        case "最新上架": ordered = latest
+        default: ordered = books
+        }
+        guard !query.isEmpty else { return ordered }
+        let needle = Self.normalize(query)
+        return ordered.filter { fields[$0.i]?.contains(needle) == true }
+    }
+
+    func matchingAuthors(_ query: String, filter: String) -> [String] {
+        let needle = Self.normalize(query)
+        guard filter != "全部" || !query.isEmpty else { return authors }
+        return authors.filter { name in
+            guard let list = byAuthor[name] else { return false }
+            let match = filter == "全部" || (filter == "多作名家" && list.count > 1) || list.contains { $0.cat == filter }
+            return match && (needle.isEmpty || authorFields[name]?.contains(needle) == true)
+        }
+    }
 }
 
 struct CollectionInfo: Decodable, Identifiable {

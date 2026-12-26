@@ -1,11 +1,12 @@
 import SwiftUI
+import ImageIO
 
 struct CoverImage: View {
     @Environment(AccountStore.self) private var store
     let book: Book
 
     var body: some View {
-        AsyncImage(url: store.client?.site.appending(path: book.cover)) { image in
+        CachedCover(url: store.client?.site.appending(path: book.cover)) { image in
             image.resizable().scaledToFit()
         } placeholder: {
             ZStack {
@@ -46,7 +47,7 @@ struct BookGrid: View {
                         if showCategory, let sub = book.sub {
                             Text(sub).font(.caption).foregroundStyle(Color(rgb: 0x869BB7)).lineLimit(1)
                         }
-                        if let pct = store.state.pos[book.i]?.pct {
+                        if let pct = store.browsing.pos[book.i]?.pct {
                             ProgressView(value: Double(pct), total: 100)
                         }
                     }
@@ -64,7 +65,7 @@ struct ShelfButton: View {
     @Environment(AccountStore.self) private var store
     let book: Book
     var body: some View {
-        let onShelf = store.state.shelf.contains(book.i)
+        let onShelf = store.browsing.shelf.contains(book.i)
         Button { store.toggle(book) } label: {
             Label(onShelf ? "移出书架" : "加入书架", image: onShelf ? "eb-library" : "eb-book-plus")
         }
@@ -87,7 +88,7 @@ struct BookDetail: View {
                 }.buttonStyle(.plain)
                 if let summary = book.summary { Text(summary).lineSpacing(7).padding(.vertical) }
                 if let author = book.a {
-                    let others = store.catalog.books.filter { $0.a == author && $0.i != book.i }
+                    let others = (store.catalog.byAuthor[author] ?? []).filter { $0.i != book.i }
                     if !others.isEmpty {
                         Text("同一作者").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                         BookGrid(books: others)
@@ -98,9 +99,72 @@ struct BookDetail: View {
     }
 
     @ViewBuilder private var actions: some View {
-        Button(store.state.pos[book.i] == nil ? "开始阅读" : "继续阅读") {
+        Button(store.browsing.pos[book.i] == nil ? "开始阅读" : "继续阅读") {
             store.open(book)
         }.fixedSize().padding(.horizontal, 20).padding(.vertical, 12).icePill(true)
         ShelfButton(book: book).fixedSize().padding(.horizontal, 14).padding(.vertical, 12).icePill(false)
+    }
+}
+
+// Only public cover thumbnails go here. Reader images stay in the reading window.
+@MainActor
+private final class CoverCache {
+    static let shared = CoverCache()
+    private let images = NSCache<NSURL, UIImage>()
+    private var pending = [URL: Task<UIImage?, Never>]()
+
+    private init() {
+        images.totalCostLimit = 40 * 1024 * 1024
+        images.countLimit = 160
+    }
+
+    func cached(_ url: URL) -> UIImage? { images.object(forKey: url as NSURL) }
+
+    func image(_ url: URL) async -> UIImage? {
+        if let hit = cached(url) { return hit }
+        if let existing = pending[url] { return await existing.value }
+        let task = Task.detached(priority: .utility) { () -> UIImage? in
+            guard let (data, response) = try? await URLSession.shared.data(from: url),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: 480
+            ]
+            guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+            return UIImage(cgImage: cg)
+        }
+        pending[url] = task
+        let result = await task.value
+        pending[url] = nil
+        if let result, let cg = result.cgImage {
+            images.setObject(result, forKey: url as NSURL, cost: cg.bytesPerRow * cg.height)
+        }
+        return result
+    }
+}
+
+struct CachedCover<Content: View, Placeholder: View>: View {
+    let url: URL?
+    @ViewBuilder let content: (Image) -> Content
+    @ViewBuilder let placeholder: () -> Placeholder
+    @State private var loaded: (URL, UIImage)?
+
+    var body: some View {
+        let image = loaded?.0 == url ? loaded?.1 : url.flatMap { CoverCache.shared.cached($0) }
+        Group {
+            if let image { content(Image(uiImage: image)) }
+            else { placeholder() }
+        }
+        .task(id: url) {
+            guard let url, image == nil else { return }
+            // Skip cells already off screen during a fast fling.
+            do { try await Task.sleep(for: .milliseconds(35)) } catch { return }
+            if let value = await CoverCache.shared.image(url), !Task.isCancelled {
+                loaded = (url, value)
+            }
+        }
     }
 }

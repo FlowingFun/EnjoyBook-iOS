@@ -1,15 +1,5 @@
 import SwiftUI
 
-extension AccountStore {
-    var searchResults: [Book] {
-        guard !query.isEmpty else { return catalog.books }
-        return catalog.books.filter { book in
-            let fields = [book.t, book.a, book.sub, book.edition].compactMap { $0 } + (book.tags ?? [])
-            return fields.joined(separator: " ").localizedCaseInsensitiveContains(query)
-        }
-    }
-}
-
 struct LibraryView: View {
     @Environment(AccountStore.self) private var store
     @State private var category = "全部"
@@ -18,7 +8,9 @@ struct LibraryView: View {
     private let categories = ["全部","中国文学","外国文学","人文社科","科幻悬疑","古典与艺术"]
 
     private var matches: [Book] {
-        let filtered = store.searchResults.filter { book in
+        let ordered = store.catalog.search(store.query, sort: sort)
+        guard category != "全部" || scope != "全部" else { return ordered }
+        return ordered.filter { book in
             guard category == "全部" || book.cat == category else { return false }
             switch scope {
             case "绘本": return book.isAlbum || book.sub == "漫画绘本"
@@ -27,15 +19,6 @@ struct LibraryView: View {
             case "外文": return (book.lang ?? "zh") != "zh"
             default: return true
             }
-        }
-        return filtered.sorted { a, b in
-            if sort == "篇幅最短" { return (a.n ?? Int.max) < (b.n ?? Int.max) }
-            if sort == "推荐排序" {
-                let foreign = (a.lang ?? "zh") != "zh"
-                if foreign != ((b.lang ?? "zh") != "zh") { return !foreign }
-                if a.rank != b.rank { return (a.rank ?? Int.max) < (b.rank ?? Int.max) }
-            }
-            return (a.added ?? 0) > (b.added ?? 0)
         }
     }
     var body: some View {
@@ -89,7 +72,7 @@ struct ShelfView: View {
     @State private var choosing = false
     @State private var selected: Set<String> = []
     var body: some View {
-        let books = store.shelfRecent ? store.recent : store.state.shelf.compactMap { store.book($0) }
+        let books = store.shelfRecent ? store.recent : store.browsing.shelf.compactMap { store.book($0) }
         ScrollView {
             HStack {
                 Menu {
@@ -146,7 +129,7 @@ struct NotesView: View {
     @State private var query = ""
     var body: some View {
         Group {
-            if store.state.notes.isEmpty {
+            if store.browsing.notes.isEmpty {
                 ContentUnavailableView {
                     VStack(spacing: 20) {
                         Glyph("book-open", 48).foregroundStyle(Color(rgb: 0x60AAFF))
@@ -159,7 +142,7 @@ struct NotesView: View {
             }
             else {
                 List {
-                    ForEach(store.state.notes, id: \.self) { mark in
+                    ForEach(store.browsing.notes, id: \.self) { mark in
                         let book = store.book(mark.i ?? "")
                         let title = book?.t ?? "暂不可用的图书"
                         let fields = [title, mark.heading, mark.text, mark.quote].compactMap { $0 }
@@ -192,7 +175,7 @@ struct NotesView: View {
 struct SearchResults: View {
     @Environment(AccountStore.self) private var store
     var body: some View {
-        let books = store.searchResults
+        let books = store.catalog.search(store.query)
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Button { store.query = "" } label: { HStack { Glyph("arrow-left", 16); Text("返回") } }

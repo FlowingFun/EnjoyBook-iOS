@@ -2,8 +2,6 @@ import SwiftUI
 
 struct MainTabView: View {
     @Environment(AccountStore.self) private var store
-    private let items = [("book-open", "阅读"), ("layout-grid", "书库"), ("library", "书架"), ("user-round", "我")]
-
     var body: some View {
         @Bindable var model = store
         NavigationStack {
@@ -21,7 +19,7 @@ struct MainTabView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .id(store.tab)
-        .safeAreaInset(edge: .bottom, spacing: 0) { dock }
+        .safeAreaInset(edge: .bottom, spacing: 0) { BookDock() }
         .overlay {
             if store.catalog.books.isEmpty && !store.login {
                 if store.busy { ProgressView("正在打开书库…").frame(maxWidth: .infinity, maxHeight: .infinity).background(Glacier.background) }
@@ -48,10 +46,16 @@ struct MainTabView: View {
         }
     }
 
+}
+
+private struct BookDock: View {
+    @Environment(AccountStore.self) private var store
+    private let items = [("book-open", "阅读"), ("layout-grid", "书库"), ("library", "书架"), ("user-round", "我")]
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var dragX: CGFloat?
 
-    private var dock: some View {
+    var body: some View {
         GeometryReader { proxy in
             let width = proxy.size.width / CGFloat(items.count)
             let x = min(max(dragX ?? (CGFloat(store.tab) + 0.5) * width, width / 2), proxy.size.width - width / 2)
