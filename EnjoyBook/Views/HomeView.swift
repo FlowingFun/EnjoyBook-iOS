@@ -17,11 +17,7 @@ struct HomeView: View {
                             Recommendation(book: book)
                         }
                         HStack(spacing: 8) {
-                            Menu {
-                                ForEach(LibraryView.categories, id: \.self) { category in
-                                    Button(category == "全部" ? "全部图书" : category) { store.browse(category) }
-                                }
-                            } label: { shortcut("分类", menu: true) }
+                            NavigationLink { CategoryList() } label: { shortcut("分类") }
                             NavigationLink { CollectionList(kind: "chart") } label: { shortcut("榜单") }
                             NavigationLink { CollectionList(kind: "topic") } label: { shortcut("书单") }
                             NavigationLink { AuthorsView() } label: { shortcut("作者") }
@@ -35,7 +31,7 @@ struct HomeView: View {
                         ForEach(["中国文学","外国文学","人文社科"], id: \.self) { item in
                             let books = store.catalog.byCategory[item] ?? []
                             NavigationLink {
-                                ScrollView { BookGrid(books: books).padding() }.navigationTitle(item)
+                                CategoryBooks(category: item)
                             } label: { heading(item, "查看全部") }
                             BookGrid(books: Array(books.prefix(4)), compact: true)
                         }
@@ -47,8 +43,8 @@ struct HomeView: View {
         }
     }
 
-    private func shortcut(_ name: String, menu: Bool = false) -> some View {
-        HStack(spacing: 3) { Text(name); Glyph(menu ? "chevron-down" : "chevron-right", 11).foregroundStyle(Glacier.muted) }
+    private func shortcut(_ name: String) -> some View {
+        HStack(spacing: 3) { Text(name); Glyph("chevron-right", 11).foregroundStyle(Glacier.muted) }
             .font(.system(size: 13)).frame(maxWidth: .infinity).frame(height: 32).icePill(false)
             .frame(minHeight: 44).contentShape(Rectangle())
     }
@@ -185,6 +181,68 @@ private struct TopicCard: View {
         }.padding(14).frame(maxWidth: .infinity, minHeight: 112)
         .background(.white.opacity(0.5), in: RoundedRectangle(cornerRadius: 18))
         .liquid(RoundedRectangle(cornerRadius: 18))
+    }
+}
+
+// Keep the home drill-down independent of the library tab's filters and scroll position.
+struct CategoryList: View {
+    @Environment(AccountStore.self) private var store
+
+    var body: some View {
+        let catalog = store.catalog
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                NavigationLink { CategoryBooks(category: "全部") } label: {
+                    HStack(spacing: 8) {
+                        Text("全部图书").font(.headline).foregroundStyle(Glacier.title)
+                        Spacer()
+                        count(catalog.books.count)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }
+                ForEach(LibraryView.categories.dropFirst(), id: \.self) { category in
+                    if let books = catalog.byCategory[category], let first = books.first {
+                        NavigationLink { CategoryBooks(category: category) } label: {
+                            HStack(spacing: 14) {
+                                CoverImage(book: first).frame(width: 46)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(category).font(.headline).foregroundStyle(Glacier.title)
+                                    Text(books.prefix(2).map { "《\($0.t)》" }.joined())
+                                        .lineLimit(2).font(.caption).foregroundStyle(Glacier.detail)
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                                count(books.count)
+                            }.padding(14)
+                                .background(.white.opacity(0.85), in: RoundedRectangle(cornerRadius: 17))
+                                .contentShape(Rectangle())
+                        }
+                    }
+                }
+            }.buttonStyle(.plain).padding(.horizontal, 18).padding(.bottom, 20).frame(maxWidth: 760)
+        }.navigationTitle("图书分类").background(Glacier.background.ignoresSafeArea())
+    }
+
+    private func count(_ total: Int) -> some View {
+        HStack(spacing: 6) {
+            Text("\(total) 部").font(.subheadline.weight(.medium)).foregroundStyle(Glacier.action).fixedSize()
+            Glyph("chevron-right", 14).foregroundStyle(Glacier.muted)
+        }
+    }
+}
+
+struct CategoryBooks: View {
+    @Environment(AccountStore.self) private var store
+    let category: String
+
+    var body: some View {
+        let catalog = store.catalog
+        let books = category == "全部" ? catalog.books : (catalog.byCategory[category] ?? [])
+        ScrollView {
+            if books.isEmpty {
+                ContentUnavailableView("暂无图书", image: "eb-library")
+            } else {
+                BookGrid(books: books).padding(18)
+            }
+        }.navigationTitle(category == "全部" ? "全部图书" : category)
+            .background(Glacier.background.ignoresSafeArea())
     }
 }
 
