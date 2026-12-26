@@ -99,6 +99,7 @@ private struct Recommendation: View {
 private struct TopicShelf: View {
     let topics: [CollectionInfo]
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var currentID: String?
 
     var body: some View {
@@ -124,17 +125,31 @@ private struct TopicShelf: View {
                     }
                     .scrollTargetLayout()
                 }
+                // Let the glass shadow fade past the vertical bounds of the rail.
+                .scrollClipDisabled()
                 .scrollTargetBehavior(.paging)
                 .scrollPosition(id: $currentID)
                 .padding(.top, -14)
 
-                HStack(spacing: 5) {
+                HStack(spacing: 0) {
                     ForEach(topics) { topic in
                         let active = topic.slug == (currentID ?? topics.first?.slug)
-                        Capsule().fill(active ? Glacier.action : Glacier.detail.opacity(0.28))
-                            .frame(width: active ? 14 : 5, height: 5)
+                        Button {
+                            guard !active else { return }
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
+                                currentID = topic.slug
+                            }
+                        } label: {
+                            Capsule().fill(active ? Glacier.action : Glacier.detail.opacity(0.28))
+                                .frame(width: active ? 14 : 5, height: 5)
+                                .frame(width: 24, height: 32)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("切换到书单，" + topic.title)
+                        .accessibilityAddTraits(active ? .isSelected : [])
                     }
-                }.accessibilityHidden(true)
+                }.padding(.vertical, -12)
             }
             .padding(.horizontal, -18)
         }
