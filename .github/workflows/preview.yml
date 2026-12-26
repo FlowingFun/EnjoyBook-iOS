@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   preview:
-    runs-on: macos-26
+    runs-on: ${{ matrix.suite == 'reader' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 38
     strategy:
       fail-fast: false

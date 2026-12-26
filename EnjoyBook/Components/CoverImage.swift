@@ -62,10 +62,14 @@ struct BookGrid: View {
     private func tile(_ book: Book, chosen: Bool?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             CoverImage(book: book)
-                .overlay(alignment: .bottomTrailing) {
-                    if let chosen {
+                .overlay {
+                    if chosen == true {
                         RoundedRectangle(cornerRadius: 5)
-                            .strokeBorder(chosen ? Glacier.action : .clear, lineWidth: 2)
+                            .strokeBorder(Glacier.action, lineWidth: 2)
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if let chosen {
                         Circle().fill(chosen ? Glacier.action : .white)
                             .overlay(Circle().strokeBorder(chosen ? .white : Glacier.detail.opacity(0.4), lineWidth: 1.5))
                             .overlay { if chosen { Glyph("check", 16).foregroundStyle(.white) } }

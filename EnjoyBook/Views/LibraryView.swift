@@ -183,14 +183,29 @@ struct ShelfView: View {
     var body: some View {
         let books = store.browsing.shelf.compactMap { store.book($0) }
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 Text(choosing ? "已选 \(selected.count) 本" : "我的书架")
-                    .font(.system(size: 20, weight: .bold)).monospacedDigit()
+                    .font(.system(size: 20, weight: .bold)).monospacedDigit().minimumScaleFactor(0.76).lineLimit(1)
                 Spacer(minLength: 0)
                 if choosing {
-                    Button(selected.count == books.count ? "取消全选" : "全选") {
+                    Button {
                         selected = selected.count == books.count ? [] : Set(books.map(\.i))
-                    }.foregroundStyle(Glacier.action).frame(minWidth: 44, minHeight: 44)
+                    } label: {
+                        Text(selected.count == books.count ? "取消全选" : "全选")
+                            .foregroundStyle(Glacier.action).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }
+                    Button { confirmingRemoval = true } label: {
+                        Text("移出").foregroundStyle(selected.isEmpty ? Glacier.muted : Glacier.error)
+                            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }
+                    .disabled(selected.isEmpty).accessibilityLabel("移出书架")
+                    .confirmationDialog("将选中的 \(selected.count) 本书移出书架？", isPresented: $confirmingRemoval, titleVisibility: .visible) {
+                        Button("移出书架", role: .destructive) {
+                            store.change { $0.shelf.removeAll { selected.contains($0) } }
+                            endSelection()
+                        }
+                        Button("取消", role: .cancel) {}
+                    } message: { Text("阅读进度、笔记和书签都会保留。") }
                 } else {
                     NavigationLink { RecentReadingView() } label: {
                         HStack(spacing: 5) { Glyph("history", 16); Text("最近阅读") }
@@ -208,7 +223,7 @@ struct ShelfView: View {
                         }.foregroundStyle(Glacier.action).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                     }
                 }
-            }.font(.system(size: 14, weight: .medium)).buttonStyle(.plain).padding(.vertical, 8)
+            }.font(.system(size: 14, weight: .medium)).lineLimit(1).buttonStyle(.plain).padding(.vertical, 8)
             if books.isEmpty {
                 ContentUnavailableView {
                     Label("书架还是空的", image: "eb-book-open")
@@ -220,22 +235,6 @@ struct ShelfView: View {
                     BookGrid(books: books, selection: choosing ? $selected : nil)
                         .padding(.top, 4).padding(.bottom, 20)
                 }
-            }
-            if choosing {
-                Button { confirmingRemoval = true } label: {
-                    Text(selected.isEmpty ? "请选择图书" : "移出书架（\(selected.count)）")
-                        .font(.system(size: 15, weight: .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 46)
-                        .icePill(!selected.isEmpty).contentShape(Capsule())
-                }
-                .buttonStyle(.plain).disabled(selected.isEmpty).padding(.vertical, 6)
-                .confirmationDialog("将选中的 \(selected.count) 本书移出书架？", isPresented: $confirmingRemoval, titleVisibility: .visible) {
-                    Button("移出书架", role: .destructive) {
-                        store.change { $0.shelf.removeAll { selected.contains($0) } }
-                        endSelection()
-                    }
-                    Button("取消", role: .cancel) {}
-                } message: { Text("阅读进度、笔记和书签都会保留。") }
             }
         }
         .padding(.horizontal, 18)

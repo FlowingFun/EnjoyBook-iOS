@@ -12,7 +12,7 @@ cat >> EnjoyBook/Core/AccountStore.swift <<'SWIFT'
 extension AccountStore {
     func preview(_ page: String) {
         let books = (1...15).map { i in
-            Book(i: String(i), t: i == 3 ? "在潮汐与海风之间的漫长夏日" : "阅读样本第" + String(i) + "册", a: "示例作者", cat: "中国文学", sub: "散文随笔", summary: nil, edition: nil, lang: "zh", tags: nil, rank: i, pages: nil, added: i, n: 2000, revision: nil, previousPages: nil)
+            Book(i: String(i), t: i == 3 ? "在潮汐与海风之间的漫长夏日" : "阅读样本第" + String(i) + "册", a: "示例作者", cat: "中国文学", sub: "散文随笔", summary: i == 1 ? "这是一段示例简介，记录沿海小城的清晨、傍晚和四季。潮水退去的时候，人们会沿着沙滩慢慢走回家。" : nil, edition: nil, lang: "zh", tags: nil, rank: i, pages: nil, added: i, n: 2000, revision: nil, previousPages: nil)
         }
         let rows = books.map { CollectionInfo.Entry(i: $0.i) }
         let topics = ["五大名家书房", "城市与远方", "读懂中国与时代", "文学地图", "走近自然", "夏日短篇"].enumerated().map { i, title in
@@ -80,7 +80,7 @@ private extension TopicShelf {
 SWIFT
 # Synthetic, high-contrast covers test whether text bleeds through the dock.
 sed -i '' '/^        \.aspectRatio(0.71, contentMode: .fit)/a\
-        .overlay { if ProcessInfo.processInfo.environment["SCREEN"] == "navigation" { PreviewJacket(book: book) } }' EnjoyBook/Components/CoverImage.swift
+        .overlay { if ["navigation","shelf","selection","detail","library","filtered"].contains(ProcessInfo.processInfo.environment["SCREEN"] ?? "") { PreviewJacket(book: book) } }' EnjoyBook/Components/CoverImage.swift
 cat >> EnjoyBook/Components/CoverImage.swift <<'SWIFT'
 
 private struct PreviewJacket: View {
@@ -404,7 +404,7 @@ ready="$container/Documents/ready"
 failures=0
 inkPages="readInk readInkNext readInkMenu readInkSettings readArt readInkArt"
 boundaryPages="readNightTheme readNightLive readDeepPatterns readDeepType readTurn readWarm readBack readNightNotes readDeepTOC readNightJump readDeepEditor readNightFailure"
-libraryPages="home homeMiddle homeLast launch rank rankFilled avatar selection admin library navigation filtered profile login register shelf recent recentFilled search empty detail topics charts collection authors notes notesFilled connectionError syncError"
+libraryPages="selection shelf detail home homeMiddle homeLast launch rank rankFilled avatar admin library navigation filtered profile login register recent recentFilled search empty topics charts collection authors notes notesFilled connectionError syncError"
 readerPages="read read2 readMenu readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
 case "${GALLERY_SUITE:-all}" in
     library) pages="$libraryPages" ;;
