@@ -60,6 +60,9 @@ struct SettingsView: View {
                         Button("退出登录", role: .destructive) { Task { await store.logout() } }
                         Button("取消", role: .cancel) {}
                     }
+                    // The floating dock overlays the bottom of the scroll viewport.
+                    .padding(.bottom, inviteExpanded ? 80 : 0)
+                    .id("invitationEnd")
                 }
                 .buttonStyle(.plain).padding(18).frame(maxWidth: 720)
             }
@@ -137,14 +140,13 @@ struct SettingsView: View {
             .padding(14).frame(maxWidth: .infinity)
             .background(Glacier.ice.opacity(0.36), in: RoundedRectangle(cornerRadius: 16))
             .padding(.horizontal, 16).padding(.bottom, 6)
-            .id("invitationPanel")
             .transition(.opacity)
             .task(id: [invite, inviteError]) {
                 // Wait for the panel layout before revealing controls near the bottom of a small screen.
                 if !reduceMotion { try? await Task.sleep(for: .milliseconds(200)) }
                 guard !Task.isCancelled, inviteExpanded else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-                    proxy.scrollTo("invitationPanel")
+                    proxy.scrollTo("invitationEnd", anchor: .bottom)
                 }
             }
         }
