@@ -13,6 +13,12 @@ struct ReaderView: View {
     @AppStorage("readerIndent") private var indent = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var systemScheme
+    @Environment(\.accessibilityDimFlashingLights) private var dimFlashes
+    @AppStorage("inkRefresh") private var inkRefresh: InkRefresh = .quick
+    @State private var turnCount = 0
+    @State private var refreshID = 0
+    @State private var lastRefresh: ContinuousClock.Instant?
+    @State private var refreshOpacity = 0.0
     @AppStorage("readerDay") private var dayPaper = 0
     @AppStorage("readerNight") private var nightPaper = 2
     @AppStorage("readerAutomatic") private var autoNight = false
@@ -26,8 +32,8 @@ struct ReaderView: View {
     @State private var initialPreferences: ReaderPreferences?
     @State private var toc: [ChapterInfo] = []
     @State private var content: Chapter?
-    @State private var images: [Int: UIImage] = [:]
-    @State private var plate: UIImage?
+    @State private var images: [Int: ReaderImage] = [:]
+    @State private var plate: ReaderImage?
     @State private var pages = Pages()
     @State private var ch = 0
     @State private var page = 0
@@ -48,6 +54,7 @@ struct ReaderView: View {
         let id = UUID()
         var chapter: Int?
         var anchor = 0.0
+        var pageTurn = false
     }
     private enum Panel: Int, Identifiable {
         case contents, note, settings, colors, jump, notes
@@ -83,7 +90,7 @@ struct ReaderView: View {
                         }
                     } else if loading { ProgressView() }
                     else if let plate {
-                        PlateView(image: plate, size: geometry.size, turn: turn).id(zoomReset)
+                        PlateView(image: plate.display(on: paper), size: geometry.size, turn: turn).id(zoomReset)
                     } else if pages.ranges.indices.contains(page) {
                         if scroll {
                             PageView(viewport: geometry.size, text: pages.text, scroll: true, ratio: ratio,
@@ -93,8 +100,8 @@ struct ReaderView: View {
                                 .frame(width: geometry.size.width, height: geometry.size.height)
                                 .clipped().id(ch)
                         } else {
-                            PageSpread(pages: pages, page: page, focus: focus, background: paper.background,
-                                       texture: texture, night: paper.night, margin: margin,
+                            PageSpread(pages: pages, page: page, focus: focus, paper: paper,
+                                       texture: texture, margin: margin,
                                        selected: { quote = $0 }, turn: turn)
                                 .id(ch)
                         }
@@ -119,8 +126,8 @@ struct ReaderView: View {
             .frame(height: 36).opacity(focus && !loading && failure == nil ? 1 : 0).disabled(!focus || loading || failure != nil)
         }
         .buttonStyle(.plain)
-        .font(.system(size: 12))
-        .foregroundStyle(Color(uiColor: paper.ink).opacity(0.64))
+        .font(.system(size: 12).monospacedDigit())
+        .foregroundStyle(paper.runningInk)
         .padding(.horizontal, book.isAlbum ? 6 : margin)
         .padding(.top, 14)
         .frame(maxWidth: book.isAlbum ? .infinity : 830)
@@ -137,8 +144,22 @@ struct ReaderView: View {
         }
         .tint(paper.accent)
         .background {
-            paper.background.overlay(PaperTexture(pattern: texture, night: paper.night)).ignoresSafeArea()
+            paper.surface(texture: texture).ignoresSafeArea()
         }
+        .overlay {
+            if paper.eink && !reduceMotion && !dimFlashes && refreshOpacity > 0 {
+                Color.white.opacity(refreshOpacity).blendMode(.difference).ignoresSafeArea()
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .task(id: refreshID) {
+            guard refreshID > 0, paper.eink, !reduceMotion, !dimFlashes else { return }
+            refreshOpacity = 0.82
+            try? await Task.sleep(for: .milliseconds(70))
+            withAnimation(.linear(duration: 0.08)) { refreshOpacity = 0 }
+        }
+        .onChange(of: inkRefresh) { turnCount = 0 }
+        .onChange(of: paper.eink) { turnCount = 0 }
         .overlay { Color.black.opacity(shade).ignoresSafeArea().allowsHitTesting(false) }
         .preferredColorScheme(autoNight ? nil : (paper.night ? .dark : .light))
         .onChange(of: systemScheme, initial: true) { _, scheme in
@@ -175,8 +196,9 @@ struct ReaderView: View {
                 }
             }
             .tint(paper.accent)
+            .presentationCornerRadius(paper.eink ? 12 : nil)
             .presentationDragIndicator(.visible)
-            .presentationDetents([.height(panel == .jump ? 290 : panel == .settings ? 452 : 505), .large])
+            .presentationDetents([.height(panel == .jump ? 290 : panel == .settings ? 452 : panel == .colors && paper.eink ? 605 : 505), .large])
             .presentationBackgroundInteraction(.disabled)
         }
     }
@@ -235,8 +257,8 @@ struct ReaderView: View {
                 Button { focus = true } label: { Label("专注阅读", image: "eb-maximize") }
                 if book.isAlbum { Button("恢复整页") { zoomReset = UUID() } }
             } label: { Glyph("ellipsis", 23).frame(width: 46, height: 44) }.accessibilityLabel("更多")
-        }.foregroundStyle(paper.accent).buttonStyle(.plain).frame(height: 50)
-            .liquid(Capsule(), neutral: true).padding(.horizontal, 12)
+        }.foregroundStyle(paper.toolbarInk).buttonStyle(.plain).frame(height: 50)
+            .readerBar(paper).padding(.horizontal, 12)
     }
 
     private func tool(_ icon: String, _ title: String, _ panel: Panel) -> some View {
@@ -259,9 +281,9 @@ struct ReaderView: View {
             tool("palette", "主题", .colors)
             tool(book.isAlbum ? "zoom-in" : "type", book.isAlbum ? "图页" : "文字", .settings)
         }
-        .foregroundStyle(paper.accent).buttonStyle(.plain)
+        .foregroundStyle(paper.toolbarInk).buttonStyle(.plain)
         .padding(.horizontal, 6).frame(height: 62)
-        .liquid(Capsule(), neutral: true)
+        .readerBar(paper)
         .padding(.horizontal, 12).padding(.bottom, 10)
     }
 
@@ -350,6 +372,7 @@ struct ReaderView: View {
                         if index == ch { Spacer(); Glyph("book-open") }
                     }
                 }
+                .listRowBackground(paper.eink ? Color(rgb: index == ch ? 0xD9DCD6 : 0xEAECE8) : nil)
             }.onAppear { proxy.scrollTo(ch, anchor: .center) }
         }.navigationTitle("目录").navigationBarTitleDisplayMode(.inline)
     }
@@ -434,6 +457,7 @@ struct ReaderView: View {
                         sample(i)
                     }
                 }
+                if paper.eink { refreshOptions }
                 Divider()
                 HStack {
                     Button {
@@ -447,6 +471,19 @@ struct ReaderView: View {
                 }
             }.font(.system(size: 14)).padding(20)
         }.navigationTitle("阅读主题").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var refreshOptions: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("墨水屏翻页刷新").fontWeight(.medium)
+            Picker("整页刷新", selection: $inkRefresh) {
+                Text("不闪屏").tag(InkRefresh.quick)
+                Text("每 6 页").tag(InkRefresh.periodic)
+                Text("每页").tag(InkRefresh.everyPage)
+            }.pickerStyle(.segmented).disabled(reduceMotion || dimFlashes)
+            Text(reduceMotion || dimFlashes ? "系统辅助功能已关闭闪屏。" : "整页刷新会短暂反色，仅在翻页模式下生效。")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     private func sample(_ index: Int) -> some View {
@@ -524,6 +561,17 @@ struct ReaderView: View {
         page = pages.index(at: ratio)
     }
 
+    private func refreshInk() {
+        guard paper.eink, book.isAlbum || !scroll else { return }
+        turnCount += 1
+        let now = ContinuousClock.now
+        let elapsed = lastRefresh?.duration(to: now) ?? .seconds(2)
+        guard inkRefresh.shouldRefresh(turn: turnCount, elapsed: elapsed, reduceMotion: reduceMotion,
+                                      dimFlashes: dimFlashes) else { return }
+        lastRefresh = now
+        refreshID += 1
+    }
+
     private func turn(_ delta: Int) {
         guard !loading else { return }
         if delta == 0 { toggleControls(); return }
@@ -532,9 +580,10 @@ struct ReaderView: View {
         if !book.isAlbum && !scroll && pages.ranges.indices.contains(page + delta) {
             page += delta
             ratio = pages.starts[page]
+            refreshInk()
             save()
         } else if toc.indices.contains(ch + delta) {
-            request = Destination(chapter: ch + delta, anchor: delta < 0 && !book.isAlbum ? 1 : 0)
+            request = Destination(chapter: ch + delta, anchor: delta < 0 && !book.isAlbum ? 1 : 0, pageTurn: true)
         }
     }
 
@@ -553,7 +602,7 @@ struct ReaderView: View {
                 let data = try await api.data("volume/\(book.i)/\(index)")
                 guard let image = UIImage(data: data) else { throw ServiceError.corrupt }
                 try Task.checkCancellation()
-                plate = image
+                plate = ReaderImage(image)
                 if toc.isEmpty {
                     toc = (0..<count).map { n in
                         let title = "第 \(n + 1) 页"
@@ -575,14 +624,14 @@ struct ReaderView: View {
                 if let initial { chapter = initial }
                 else { chapter = try await api.fetch("book/\(book.i)/ch/\(index)") }
                 guard chapter.ch == index, toc.indices.contains(index) else { throw ServiceError.corrupt }
-                var artwork: [Int: UIImage] = [:]
+                var artwork: [Int: ReaderImage] = [:]
                 for image in chapter.images ?? [] {
                     let data: Data
                     if let path = image.path { data = try await api.data(path) }
                     else if let bytes = Data(base64Encoded: image.base64 ?? "") { data = bytes }
                     else { throw ServiceError.corrupt }
                     guard let decoded = UIImage(data: data) else { throw ServiceError.corrupt }
-                    artwork[image.line] = decoded
+                    artwork[image.line] = ReaderImage(decoded)
                 }
                 try Task.checkCancellation()
                 content = chapter
@@ -592,6 +641,7 @@ struct ReaderView: View {
             ratio = anchor
             layout()
             loading = false
+            if target.pageTurn { refreshInk() }
             save()
         } catch {
             guard !Task.isCancelled else { return }

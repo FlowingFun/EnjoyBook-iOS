@@ -27,6 +27,77 @@ struct Paper: Equatable {
     var background: Color { Color(rgb: Self.colors[index].paper) }
 }
 
+// Keep the original intact for switching themes and sharing. Generate a
+// monochrome copy only for the visible chapter, and reuse it after reflow.
+@MainActor
+final class ReaderImage {
+    let original: UIImage
+    init(_ image: UIImage) { original = image }
+
+    private lazy var monochrome: UIImage = {
+        guard let source = original.cgImage,
+              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return original }
+        let width = source.width, height = source.height
+        let format = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: space, bitmapInfo: format),
+              let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return original }
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        for y in 0..<height {
+            let row = pixels.advanced(by: y * context.bytesPerRow)
+            for x in 0..<width {
+                let p = row.advanced(by: 4 * x)
+                let shade = InkDisplay.gray(p[0], p[1], p[2], alpha: p[3], x: x, y: y)
+                p[0] = shade
+                p[1] = shade
+                p[2] = shade
+            }
+        }
+        guard let result = context.makeImage() else { return original }
+        return UIImage(cgImage: result, scale: original.scale, orientation: original.imageOrientation)
+    }()
+
+    func display(on paper: Paper) -> UIImage { paper.eink ? monochrome : original }
+}
+
+extension Paper {
+    var eink: Bool { theme == 4 }
+    var titleInk: UIColor { eink ? UIColor(Color(rgb: 0x161815)) : ink }
+    var runningInk: Color { eink ? Color(rgb: 0x60645F) : Color(uiColor: ink).opacity(0.64) }
+    var toolbarInk: Color { eink ? Color(rgb: 0x1D201C) : accent }
+    var stroke: CGFloat {
+        if serif && bold { return -3 }
+        // TextKit expresses stroke as a percentage of the font size.
+        return eink ? -26 / size : -0.65
+    }
+
+    func surface(texture: Int) -> some View {
+        background.overlay {
+            if eink && (texture == 0 || texture == 1) {
+                Image("InkGrain").resizable(resizingMode: .tile).opacity(0.09)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            } else {
+                PaperTexture(pattern: texture, night: night).grayscale(eink ? 1 : 0)
+            }
+        }
+    }
+}
+
+extension View {
+    @ViewBuilder func readerBar(_ paper: Paper) -> some View {
+        if paper.eink {
+            let shape = RoundedRectangle(cornerRadius: 14)
+            self.background {
+                shape.fill(Color(rgb: 0xE6E8E4))
+                    .overlay(shape.strokeBorder(Color(rgb: 0x1C1F1B).opacity(0.18)))
+                    .shadow(color: Color(rgb: 0x121612).opacity(0.08), radius: 7, y: 4)
+            }
+        } else {
+            self.liquid(Capsule(), neutral: true)
+        }
+    }
+}
+
 @MainActor
 struct Pages {
     var text = NSAttributedString(string: "")
@@ -36,7 +107,7 @@ struct Pages {
 
     init() {}
 
-    init(_ chapter: Chapter, images: [Int: UIImage], paper: Paper, size: CGSize) {
+    init(_ chapter: Chapter, images: [Int: ReaderImage], paper: Paper, size: CGSize) {
         self.size = size
         let font = (paper.serif ? UIFont(name: "NotoSerifCJKsc-Regular", size: paper.size) : nil)
             ?? UIFont.systemFont(ofSize: paper.size, weight: paper.bold ? .semibold : .regular)
@@ -50,7 +121,7 @@ struct Pages {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font, .paragraphStyle: style, .foregroundColor: paper.ink,
             .kern: paper.size * 0.02, .baselineOffset: max(0, (height - font.lineHeight) / 2),
-            .strokeWidth: paper.serif && paper.bold ? -3.0 : -0.65
+            .strokeWidth: paper.stroke
         ]
         let title = NSMutableParagraphStyle()
         let titleSize = paper.size * 1.32
@@ -64,8 +135,8 @@ struct Pages {
             spacer.maximumLineHeight = space
             storage.append(NSAttributedString(string: "\n", attributes: [.font: UIFont.systemFont(ofSize: 1), .paragraphStyle: spacer]))
             storage.append(NSAttributedString(string: chapter.heading + "\n", attributes: [
-                .font: UIFont.systemFont(ofSize: titleSize, weight: .semibold), .foregroundColor: paper.ink,
-                .paragraphStyle: title, .kern: titleSize * 0.02, .baselineOffset: titleSize * 0.14
+                .font: UIFont.systemFont(ofSize: titleSize, weight: .semibold), .foregroundColor: paper.titleInk,
+                .paragraphStyle: title, .kern: titleSize * (paper.eink ? 0.025 : 0.02), .baselineOffset: titleSize * 0.14
             ]))
         }
         let header = storage.length
@@ -82,9 +153,9 @@ struct Pages {
             }
             if let image {
                 let attachment = NSTextAttachment()
-                attachment.image = image
-                let scale = min(size.width / image.size.width, size.height * 0.82 / image.size.height)
-                attachment.bounds = CGRect(x: 0, y: 0, width: image.size.width * scale, height: image.size.height * scale)
+                attachment.image = image.display(on: paper)
+                let scale = min(size.width / image.original.size.width, size.height * 0.82 / image.original.size.height)
+                attachment.bounds = CGRect(x: 0, y: 0, width: image.original.size.width * scale, height: image.original.size.height * scale)
                 let imageStyle = NSMutableParagraphStyle()
                 imageStyle.alignment = .center
                 imageStyle.paragraphSpacing = style.paragraphSpacing
@@ -141,9 +212,8 @@ struct PageSpread: View {
     let pages: Pages
     let page: Int
     let focus: Bool
-    let background: Color
+    let paper: Paper
     let texture: Int
-    let night: Bool
     let margin: CGFloat
     let selected: (String) -> Void
     let turn: (Int) -> Void
@@ -153,7 +223,7 @@ struct PageSpread: View {
 
     private var width: CGFloat { pages.size.width + 2 * margin }
     private var displacement: CGFloat {
-        if reduceMotion || selecting { return 0 }
+        if paper.eink || reduceMotion || selecting { return 0 }
         return min(width, max(-width, translation))
     }
     private func position(_ i: Int) -> CGFloat {
@@ -163,7 +233,8 @@ struct PageSpread: View {
         return min(0, displacement)
     }
     private var neighbors: Range<Int> {
-        max(0, page - 1)..<min(pages.ranges.count, page + 2)
+        if paper.eink { return page..<(page + 1) }
+        return max(0, page - 1)..<min(pages.ranges.count, page + 2)
     }
     var body: some View {
         ZStack {
@@ -179,7 +250,7 @@ struct PageSpread: View {
                     .clipped()
                     .padding(.horizontal, margin)
                     .contentShape(Rectangle())
-                    .background(background.overlay(PaperTexture(pattern: texture, night: night)))
+                    .background { if !paper.eink { paper.surface(texture: texture) } }
                     .overlay(alignment: .trailing) {
                         LinearGradient(colors: [.black.opacity(0.15), .clear], startPoint: .leading, endPoint: .trailing)
                             .frame(width: 24).offset(x: 24).allowsHitTesting(false)
@@ -217,8 +288,8 @@ struct PageSpread: View {
                 guard abs(distance) > width * 0.22 || abs(projected) > width * 0.35 else { return }
                 turn(distance < 0 ? 1 : -1)
             })
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: page)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: translation == 0)
+        .animation(paper.eink || reduceMotion ? nil : .easeOut(duration: 0.22), value: page)
+        .animation(paper.eink || reduceMotion ? nil : .easeOut(duration: 0.16), value: translation == 0)
         .accessibilityScrollAction { edge in
             if edge == .leading || edge == .trailing { turn(edge == .trailing ? 1 : -1) }
         }
@@ -340,12 +411,12 @@ struct PlateView: UIViewRepresentable {
     func updateUIView(_ view: UIScrollView, context: Context) {
         context.coordinator.turn = turn
         let page = context.coordinator.page
-        if page.image !== image || page.bounds.size != size {
+        if page.image == nil || page.bounds.size != size {
             view.zoomScale = 1
-            page.image = image
             page.frame = CGRect(origin: .zero, size: size)
             view.contentSize = size
         }
+        if page.image !== image { page.image = image }
     }
 }
 

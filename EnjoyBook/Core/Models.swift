@@ -268,3 +268,29 @@ struct ReaderPreferences: Equatable {
         if automatic != base.automatic { prefs["autoDark"] = .bool(automatic) }
     }
 }
+
+// Convert premultiplied sRGB to sixteen shades. A fixed ordered screen keeps
+// quiet gradients smooth without animating the grain when a page is redrawn.
+enum InkDisplay {
+    static let thresholds = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+
+    static func gray(_ r: UInt8, _ g: UInt8, _ b: UInt8, alpha: UInt8, x: Int, y: Int) -> UInt8 {
+        let a = Int(alpha)
+        guard a > 0 else { return 0 }
+        let luma = (54 * Int(r) + 183 * Int(g) + 19 * Int(b)) * 255 / (256 * a)
+        // Match grayscale(1) contrast(1.08) brightness(1.01) before quantization.
+        let adjusted = max(0, min(255, (10908 * luma - 103020 + 5000) / 10000))
+        let threshold = thresholds[(y & 3) * 4 + (x & 3)]
+        let level = min(15, (adjusted + threshold + 1) / 17)
+        return UInt8((level * a + 7) / 15)
+    }
+}
+
+enum InkRefresh: Int {
+    case quick, periodic, everyPage
+
+    func shouldRefresh(turn: Int, elapsed: Duration, reduceMotion: Bool, dimFlashes: Bool) -> Bool {
+        guard !reduceMotion, !dimFlashes, elapsed >= .milliseconds(1250), turn > 0 else { return false }
+        return self == .everyPage || (self == .periodic && turn.isMultiple(of: 6))
+    }
+}

@@ -70,3 +70,24 @@ var restored = ReaderPreferences()
 restored.restore(web)
 precondition(restored == preferences)
 print("Reader preferences round trip passed")
+
+let levels = Set((0...255).map { value -> UInt8 in
+    let channel = UInt8(value)
+    return InkDisplay.gray(channel, channel, channel, alpha: 255, x: 0, y: 0)
+})
+precondition(levels == Set(stride(from: 0, through: 255, by: 17).map(UInt8.init)))
+precondition(InkDisplay.gray(255, 0, 0, alpha: 0, x: 0, y: 0) == 0)
+for i in 0..<16 {
+    let shade = InkDisplay.gray(0, 124, 80, alpha: 124, x: i % 4, y: i / 4)
+    precondition(shade <= 124)
+    precondition(shade == InkDisplay.gray(0, 124, 80, alpha: 124, x: 4 + i % 4, y: 4 + i / 4))
+}
+for i in 1...13 {
+    precondition(InkRefresh.periodic.shouldRefresh(turn: i, elapsed: .seconds(2), reduceMotion: false, dimFlashes: false) == (i % 6 == 0))
+    precondition(!InkRefresh.quick.shouldRefresh(turn: i, elapsed: .seconds(2), reduceMotion: false, dimFlashes: false))
+}
+precondition(!InkRefresh.everyPage.shouldRefresh(turn: 1, elapsed: .seconds(1), reduceMotion: false, dimFlashes: false))
+precondition(!InkRefresh.everyPage.shouldRefresh(turn: 1, elapsed: .seconds(2), reduceMotion: true, dimFlashes: false))
+precondition(!InkRefresh.everyPage.shouldRefresh(turn: 1, elapsed: .seconds(2), reduceMotion: false, dimFlashes: true))
+precondition(InkRefresh.everyPage.shouldRefresh(turn: 1, elapsed: .seconds(2), reduceMotion: false, dimFlashes: false))
+print("16-level ink, alpha, refresh cadence and accessibility passed")

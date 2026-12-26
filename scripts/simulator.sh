@@ -45,12 +45,41 @@ cat >> EnjoyBook/Views/ReaderView.swift <<'SWIFT'
 extension ReaderView {
     private func sampleChapter() async {
         let mode = ProcessInfo.processInfo.environment["SCREEN"]
+        let ink = mode?.hasPrefix("readInk") == true
+        theme = ink ? 4 : 0
         let heading = "第一章　清晨的海岸"
         let body = (0..<15).map { i in
             i % 2 == 0 ? "天刚亮，海风从半开的窗户里吹进来。桌上摊着一封还没写完的信，信纸的边角轻轻地颤动。走下楼时，街角的面包店已经亮起了灯。" : "沿着堤岸走，远处传来轮船低低的汽笛声。一位老人把收好的渔网搭在肩头，回身对我笑了笑。"
         }
         toc = [ChapterInfo(heading: heading, label: heading, offset: 0, n: 1000, toc: 1, bodyStart: nil)]
         content = Chapter(ch: 0, heading: heading, body: body, images: nil)
+        if mode == "readArt" || mode == "readInkArt" {
+            // A generated color plate exercises the same conversion as illustrated books.
+            let bounds = CGRect(x: 0, y: 0, width: 360, height: 192)
+            let sample = UIGraphicsImageRenderer(bounds: bounds).image { _ in
+                UIColor(red: 0.95, green: 0.77, blue: 0.52, alpha: 1).setFill()
+                UIRectFill(bounds)
+                UIColor.systemOrange.setFill()
+                UIBezierPath(ovalIn: CGRect(x: 230, y: 35, width: 63, height: 63)).fill()
+                UIColor.systemTeal.setFill()
+                UIRectFill(CGRect(x: 0, y: 113, width: 360, height: 79))
+                for i in 0..<7 {
+                    UIColor.white.withAlphaComponent(0.65).setFill()
+                    UIRectFill(CGRect(x: 230 + i * 4, y: 118 + i * 10, width: 64 - i * 8, height: 2))
+                }
+                UIColor(red: 0.10, green: 0.23, blue: 0.32, alpha: 1).setFill()
+                UIBezierPath(ovalIn: CGRect(x: -121, y: 85, width: 292, height: 74)).fill()
+                UIRectFill(CGRect(x: 70, y: 31, width: 17, height: 84))
+                UIColor.systemRed.setFill()
+                UIRectFill(CGRect(x: 66, y: 35, width: 25, height: 8))
+                UIColor.white.setFill()
+                UIRectFill(CGRect(x: 74, y: 46, width: 9, height: 10))
+            }
+            let artwork = ReaderImage(sample)
+            precondition((artwork.display(on: paper) === sample) == !ink)
+            images = [1: artwork]
+            content = Chapter(ch: 0, heading: heading, body: [body[0], "", body[1]], images: nil)
+        }
         ratio = mode == "read2" ? 0.54 : 0
         loading = false
         layout()
@@ -96,10 +125,17 @@ extension ReaderView {
                 previous = NSMaxRange(range)
             }
         }
-        focus = mode == "read" || mode == "read2"
+        if ink {
+            precondition(paper.eink && paper.stroke < -1 && UIImage(named: "InkGrain") != nil)
+            if mode == "readInkNext" {
+                turn(1)
+                precondition(page == 1 && refreshID == 0)
+            }
+        }
+        focus = ["read", "read2", "readInk", "readInkNext", "readArt", "readInkArt"].contains(mode ?? "")
         switch mode {
         case "readType": sheet = .settings
-        case "readTheme": sheet = .colors
+        case "readTheme", "readInkSettings": sheet = .colors
         case "readPatterns": patterns = true; sheet = .colors
         case "readJump": sheet = .jump
         case "readTOC": sheet = .contents
@@ -166,7 +202,10 @@ xcrun simctl install "$udid" DerivedData/Build/Products/Debug-iphonesimulator/En
 container=$(xcrun simctl get_app_container "$udid" app.enjoybook.ios data)
 ready="$container/Documents/ready"
 failures=0
-for page in launch read read2 readMenu readTOC readNotes readEditor readType readTheme readPatterns readJump rank avatar selection admin home library profile login register shelf recent search empty detail topics charts collection authors notes; do
+inkPages="readInk readInkNext readInkMenu readInkSettings readArt readInkArt"
+pages="launch read read2 readMenu readTOC readNotes readEditor readType readTheme readPatterns readJump rank avatar selection admin home library profile login register shelf recent search empty detail topics charts collection authors notes $inkPages"
+if [[ "${GITHUB_REF_NAME:-}" == codex/ios-eink ]]; then pages="read $inkPages"; fi
+for page in $pages; do
     rm -f "$ready"
     SIMCTL_CHILD_SCREEN="$page" xcrun simctl launch --terminate-running-process "$udid" app.enjoybook.ios
     for attempt in {1..60}; do
