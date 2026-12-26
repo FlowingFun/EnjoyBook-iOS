@@ -105,7 +105,8 @@ ADMIN
 sed -i '' 's/await load(request)/await sampleChapter()/;s/try await ChapterSource.fetch(index, book: book, api: api, initial: initial)/try await Self.sampleSource(index)/' EnjoyBook/Views/ReaderView.swift
 # Show the actual paging layout with neighbors on both sides and at the end.
 sed -i '' '/^                \.scrollPosition(id: \$currentID)/a\
-                .task { await previewTopicPage() }' EnjoyBook/Views/HomeView.swift
+                .task { await previewTopicPage() }
+' EnjoyBook/Views/HomeView.swift
 cat >> EnjoyBook/Views/HomeView.swift <<'SWIFT'
 
 private extension TopicShelf {
@@ -119,7 +120,8 @@ private extension TopicShelf {
 SWIFT
 # Synthetic, high-contrast covers test whether text bleeds through the dock.
 sed -i '' '/^        \.accessibilityHidden(true)/i\
-        .overlay { if ["navigation","shelf","selection","detail","library","filtered","categories","categoryBooks","categoryAll"].contains(ProcessInfo.processInfo.environment["SCREEN"] ?? "") { PreviewJacket(book: book) } }' EnjoyBook/Components/CoverImage.swift
+        .overlay { if ["navigation","shelf","selection","detail","library","filtered","categories","categoryBooks","categoryAll"].contains(ProcessInfo.processInfo.environment["SCREEN"] ?? "") { PreviewJacket(book: book) } }
+' EnjoyBook/Components/CoverImage.swift
 cat >> EnjoyBook/Components/CoverImage.swift <<'SWIFT'
 
 private struct PreviewJacket: View {
@@ -146,7 +148,8 @@ SWIFT
 sed -i '' '/^struct LibraryView: View {/a\
     @State private var probe = UUID()
 /^            SearchHeader(library: true)/a\
-                .onChange(of: store.tab, initial: true) { _, tab in if tab == 1 { GalleryNavigation.visit(probe) } }' EnjoyBook/Views/LibraryView.swift
+                .onChange(of: store.tab, initial: true) { _, tab in if tab == 1 { GalleryNavigation.visit(probe) } }
+' EnjoyBook/Views/LibraryView.swift
 cat >> EnjoyBook/Views/MainTabView.swift <<'SWIFT'
 
 @MainActor enum GalleryNavigation {
@@ -175,7 +178,8 @@ SWIFT
 # An animatable probe in the simulator copy checks actual interpolated values,
 # not just the final destination. The shipping executable has no recorder.
 sed -i '' '/\.offset(x: position(leaf))/a\
-                    .modifier(TurnProbe(fraction: position(leaf) / max(1, width)))' EnjoyBook/Components/PageView.swift
+                    .modifier(TurnProbe(fraction: position(leaf) / max(1, width)))
+' EnjoyBook/Components/PageView.swift
 cat >> EnjoyBook/Components/PageView.swift <<'SWIFT'
 
 final class TurnSamples: @unchecked Sendable {
