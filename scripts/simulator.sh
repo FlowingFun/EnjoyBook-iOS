@@ -58,6 +58,7 @@ extension AccountStore {
 SWIFT
 sed -i '' 's/@State private var register = false/@State private var register = ProcessInfo.processInfo.environment["SCREEN"] == "register"/' EnjoyBook/Views/LoginView.swift
 sed -i '' 's/@State private var category = "全部"/@State private var category = ProcessInfo.processInfo.environment["SCREEN"] == "filtered" ? "中国文学" : "全部"/' EnjoyBook/Views/LibraryView.swift
+sed -i '' 's/@State private var sort = "推荐排序"/@State private var sort = ProcessInfo.processInfo.environment["SCREEN"] == "filtered" ? "最新上架" : "推荐排序"/' EnjoyBook/Views/LibraryView.swift
 sed -i '' 's/@State private var choosing = false/@State private var choosing = ProcessInfo.processInfo.environment["SCREEN"] == "selection"/' EnjoyBook/Views/LibraryView.swift
 sed -i '' 's/@State private var avatar = false/@State private var avatar = ProcessInfo.processInfo.environment["SCREEN"] == "avatar"/' EnjoyBook/Views/SettingsView.swift
 sed -i '' 's/await load(request)/await sampleChapter()/;s/try await ChapterSource.fetch(index, book: book, api: api, initial: initial)/try await Self.sampleSource(index)/' EnjoyBook/Views/ReaderView.swift

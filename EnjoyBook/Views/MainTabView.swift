@@ -79,13 +79,10 @@ private struct BookDock: View {
                     ForEach(items.indices, id: \.self) { i in
                         let active = preview == i
                         Button { store.select(i) } label: {
-                            VStack(spacing: 2) {
-                                Glyph(items[i].0 + (active ? "-selected" : ""), 22)
-                                Text(items[i].1).font(.system(size: 11, weight: active ? .semibold : .medium))
-                            }
-                            .foregroundStyle(active ? Glacier.action : Glacier.nav)
-                            .frame(width: width, height: 54)
-                            .contentShape(Rectangle())
+                            DockLabel(icon: items[i].0, title: items[i].1, active: active)
+                                .equatable()
+                                .frame(width: width, height: 54)
+                                .contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityAddTraits(store.tab == i ? .isSelected : [])
                     }
                 }
@@ -111,5 +108,21 @@ private struct BookDock: View {
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea(edges: .bottom).allowsHitTesting(false)
         }
+    }
+}
+
+// Dragging changes the highlight position continuously, but only two labels
+// need to change when the finger crosses into another tab.
+private struct DockLabel: View, Equatable {
+    let icon: String
+    let title: String
+    let active: Bool
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Glyph(icon + (active ? "-selected" : ""), 22)
+            Text(title).font(.system(size: 11, weight: active ? .semibold : .medium))
+        }
+        .foregroundStyle(active ? Glacier.action : Glacier.nav)
     }
 }

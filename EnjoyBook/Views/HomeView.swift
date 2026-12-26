@@ -33,7 +33,7 @@ struct HomeView: View {
                         }.scrollClipDisabled()
                     }
                     NavigationLink { CollectionList(kind: "chart") } label: { heading("榜单精选", "全部榜单") }
-                    HStack {
+                    HStack(spacing: 6) {
                         ForEach(charts.indices, id: \.self) { index in
                             Chip(text: charts[index].1, selected: chart == charts[index].0) { chart = charts[index].0 }
                         }
@@ -256,7 +256,7 @@ struct AuthorsView: View {
                             ScrollView {
                                 LazyVStack(spacing: 0) {
                                     ForEach(books) { book in BookRow(book: book); Divider() }
-                                }.padding(.horizontal, 20).frame(maxWidth: 760)
+                                }.padding(.horizontal, 18).frame(maxWidth: 760)
                             }.background(Glacier.background.ignoresSafeArea()).navigationTitle(author)
                         } label: {
                             HStack(spacing: 14) {

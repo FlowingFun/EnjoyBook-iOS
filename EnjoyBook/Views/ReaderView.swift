@@ -321,8 +321,9 @@ struct ReaderView: View {
                         request = Destination(chapter: mark.ch)
                     }
                 } label: {
-                    Label(mark.text?.isEmpty == false ? mark.text ?? "" : mark.quote ?? "",
-                          image: mark.pin == true ? "eb-bookmark" : "eb-quote")
+                    let title = [mark.text, mark.quote, mark.heading].compactMap { $0 }.first { !$0.isEmpty }
+                    Label(title ?? "第 \(mark.ch + 1) 章", image: mark.pin == true ? "eb-bookmark" : "eb-quote")
+                        .lineLimit(3)
                 }
             }
         }.navigationTitle("笔记与书签").navigationBarTitleDisplayMode(.inline)
