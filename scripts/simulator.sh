@@ -19,7 +19,18 @@ extension AccountStore {
             CollectionInfo(slug: "top100", title: "总榜", kind: "chart", subtitle: "示例榜单", items: rows),
             CollectionInfo(slug: "demo", title: "五大名家书房", kind: "topic", subtitle: "阅读样本与多行说明排版预览", items: rows)
         ])
-        if page == "library" { tab = 1 }
+        if page == "connectionError" {
+            catalog = Catalog(books: [], collections: nil)
+            message = "暂时无法连接书库，请稍后重试"
+            return
+        }
+        if page == "syncError" { syncIssue = "尚未同步 · 请检查网络连接" }
+        if page == "notesFilled" || page == "rankFilled" || page == "recentFilled" {
+            state.pos["1"] = Mark(ch: 0, r: 0.45, pct: 45, at: 1)
+            state.notes = [Mark(ch: 0, r: 0.45, i: "1", heading: "第一章　清晨的海岸",
+                                text: "记下这段清晨的光。", quote: "远处传来轮船低低的汽笛声。")]
+        }
+        if page == "library" || page == "filtered" { tab = 1 }
         if ["profile", "shelf", "selection", "avatar", "admin"].contains(page) {
             account = Account(uid: 1, name: "读者", role: page == "admin" ? "admin" : "reader", rev: 0, state: state)
             state.shelf = ["1","2","3"]
@@ -28,7 +39,7 @@ extension AccountStore {
         if page == "login" || page == "register" { login = true }
         if page == "search" { query = "第1册" }
         if page == "empty" { tab = 1; query = "没有结果" }
-        if page == "recent" { tab = 2; shelfRecent = true }
+        if page == "recent" || page == "recentFilled" { tab = 2; shelfRecent = true }
         if page.hasPrefix("read") {
             client = try? APIClient("https://example.org")
             reading = Reading(book: books[0], mark: nil)
@@ -37,6 +48,7 @@ extension AccountStore {
 }
 SWIFT
 sed -i '' 's/@State private var register = false/@State private var register = ProcessInfo.processInfo.environment["SCREEN"] == "register"/' EnjoyBook/Views/LoginView.swift
+sed -i '' 's/@State private var category = "全部"/@State private var category = ProcessInfo.processInfo.environment["SCREEN"] == "filtered" ? "中国文学" : "全部"/' EnjoyBook/Views/LibraryView.swift
 sed -i '' 's/@State private var choosing = false/@State private var choosing = ProcessInfo.processInfo.environment["SCREEN"] == "selection"/' EnjoyBook/Views/LibraryView.swift
 sed -i '' 's/@State private var avatar = false/@State private var avatar = ProcessInfo.processInfo.environment["SCREEN"] == "avatar"/' EnjoyBook/Views/SettingsView.swift
 sed -i '' 's/await load(request)/await sampleChapter()/;s/try await ChapterSource.fetch(index, book: book, api: api, initial: initial)/try await Self.sampleSource(index)/' EnjoyBook/Views/ReaderView.swift
@@ -104,6 +116,9 @@ extension ReaderView {
         theme = ink ? 4 : 0
         if mode?.hasPrefix("readNight") == true { theme = 2 }
         if mode?.hasPrefix("readDeep") == true { theme = 7 }
+        if let id = ["readCream": 1, "readMint": 3, "readBlue": 5, "readPink": 6][mode ?? ""] {
+            theme = id
+        }
         let heading = "第一章　清晨的海岸"
         let body = (0..<15).map { i in
             i % 2 == 0 ? "天刚亮，海风从半开的窗户里吹进来。桌上摊着一封还没写完的信，信纸的边角轻轻地颤动。走下楼时，街角的面包店已经亮起了灯。" : "沿着堤岸走，远处传来轮船低低的汽笛声。一位老人把收好的渔网搭在肩头，回身对我笑了笑。"
@@ -218,7 +233,7 @@ extension ReaderView {
                 precondition(page == 1 && refreshID == 0)
             }
         }
-        focus = ["read", "read2", "readInk", "readInkNext", "readArt", "readInkArt"].contains(mode ?? "")
+        focus = ["readCream", "readMint", "readBlue", "readPink", "read", "read2", "readInk", "readInkNext", "readArt", "readInkArt"].contains(mode ?? "")
         switch mode {
         case "readNightFailure": failure = "暂时无法连接书库"
         case "readNightTheme": sheet = .colors
@@ -258,7 +273,7 @@ import UIKit
             let page = ProcessInfo.processInfo.environment["SCREEN"] ?? "home"
             if page == "launch" {
                 LaunchView().ignoresSafeArea().task { await galleryReady() }
-            } else if ["detail","topics","charts","collection","authors","notes","rank"].contains(page) {
+            } else if ["detail","topics","charts","collection","authors","notes","rank","notesFilled","rankFilled"].contains(page) {
                 NavigationStack {
                     if let book = store.catalog.books.first {
                         switch page {
@@ -267,7 +282,7 @@ import UIKit
                         case "charts": CollectionList(kind: "chart")
                         case "collection": CollectionPage(list: store.catalog.collections![0])
                         case "authors": AuthorsView()
-                        case "rank": ReadingRankView()
+                        case "rank", "rankFilled": ReadingRankView()
                         default: NotesView()
                         }
                     }
@@ -298,7 +313,13 @@ ready="$container/Documents/ready"
 failures=0
 inkPages="readInk readInkNext readInkMenu readInkSettings readArt readInkArt"
 boundaryPages="readNightTheme readNightLive readDeepPatterns readDeepType readTurn readWarm readBack readNightNotes readDeepTOC readNightJump readDeepEditor readNightFailure"
-pages="launch read read2 readMenu readTOC readNotes readEditor readType readTheme readPatterns readJump rank avatar selection admin home library profile login register shelf recent search empty detail topics charts collection authors notes $boundaryPages $inkPages"
+libraryPages="launch rank rankFilled avatar selection admin home library filtered profile login register shelf recent recentFilled search empty detail topics charts collection authors notes notesFilled connectionError syncError"
+readerPages="read read2 readMenu readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
+case "${GALLERY_SUITE:-all}" in
+    library) pages="$libraryPages" ;;
+    reader) pages="$readerPages" ;;
+    *) pages="$libraryPages $readerPages" ;;
+esac
 if [[ "${GITHUB_REF_NAME:-}" == codex/ios-eink ]]; then pages="read $inkPages"; fi
 if [[ "${GITHUB_REF_NAME:-}" == codex/ios-smooth* ]]; then pages="read readTurn readWarm readInk home library"; fi
 if [[ "${GITHUB_REF_NAME:-}" == codex/ios-boundaries* ]]; then pages="$boundaryPages"; fi

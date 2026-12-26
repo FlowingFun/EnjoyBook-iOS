@@ -67,7 +67,7 @@ final class ReaderImage: @unchecked Sendable {
 extension Paper {
     var eink: Bool { theme == 4 }
     var titleInk: UIColor { eink ? UIColor(Color(rgb: 0x161815)) : ink }
-    var runningInk: Color { eink ? Color(rgb: 0x60645F) : Color(uiColor: ink).opacity(0.64) }
+    var runningInk: Color { eink ? Color(rgb: 0x60645F) : Color(uiColor: ink).opacity(0.74) }
     var toolbarInk: Color { eink ? Color(rgb: 0x1D201C) : accent }
     var stroke: CGFloat {
         if serif && bold { return -3 }
