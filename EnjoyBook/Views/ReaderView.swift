@@ -649,7 +649,8 @@ struct ReaderView: View {
         warming = Task {
             // Allow the current page to reach the display first.
             do { try await Task.sleep(for: .milliseconds(90)) } catch { return }
-            for index in [center + 1, center - 1] where toc.indices.contains(index) {
+            let direction = enteringBackwards ? -1 : 1
+            for index in [center + direction, center - direction] where toc.indices.contains(index) {
                 guard !Task.isCancelled, center == ch, settings == metrics else { return }
                 // A failed speculative fetch must not replace the visible chapter or
                 // trigger an account change. A real page turn will retry it.
@@ -689,7 +690,7 @@ struct ReaderView: View {
             let anchor = delta < 0 && !book.isAlbum ? 1.0 : 0.0
             // Commit in the same gesture transaction so a warm boundary never
             // springs back to the origin while waiting for SwiftUI's next task.
-            if !book.isAlbum, !scroll, let ready = buffer.cached(index, metrics) {
+            if let ready = buffer.cached(index, metrics) {
                 display(ready, at: index, anchor: anchor, pageTurn: true)
                 save()
                 prefetch()
@@ -815,15 +816,14 @@ private struct ChapterSource: Sendable {
         if let initial { chapter = initial }
         else { chapter = try await api.fetch("book/\(book.i)/ch/\(index)") }
         guard chapter.ch == index else { throw ServiceError.corrupt }
-        var artwork: [Int: ReaderImage] = [:]
-        for image in chapter.images ?? [] {
+        let artwork = try await loadIllustrations(chapter.images ?? []) { image in
             try Task.checkCancellation()
             let data: Data
             if let path = image.path { data = try await api.data(path) }
             else if let bytes = Data(base64Encoded: image.base64 ?? "") { data = bytes }
             else { throw ServiceError.corrupt }
             guard let decoded = UIImage(data: data) else { throw ServiceError.corrupt }
-            artwork[image.line] = ReaderImage(decoded)
+            return ReaderImage(decoded)
         }
         return Self(chapter: chapter, images: artwork)
     }

@@ -147,6 +147,7 @@ final class Pages: @unchecked Sendable {
         title.minimumLineHeight = titleSize * 1.5
         title.paragraphSpacing = space
         let storage = NSTextStorage()
+        storage.beginEditing()
         if !chapter.heading.isEmpty {
             let spacer = NSMutableParagraphStyle()
             spacer.minimumLineHeight = space
@@ -160,6 +161,7 @@ final class Pages: @unchecked Sendable {
         let header = storage.length
         var separators: [Int] = []
         for (line, paragraph) in chapter.body.enumerated() {
+            if Task.isCancelled { storage.endEditing(); return }
             let image = images[line]
             guard image != nil || !paragraph.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             if storage.length > header {
@@ -184,6 +186,7 @@ final class Pages: @unchecked Sendable {
                 storage.append(NSAttributedString(string: paragraph, attributes: attributes))
             }
         }
+        storage.endEditing()
         text = NSAttributedString(attributedString: storage)
         let layout = NSLayoutManager()
         storage.addLayoutManager(layout)

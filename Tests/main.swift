@@ -94,3 +94,16 @@ precondition(indexed.search("作家", sort: "推荐排序").map(\.i) == ["2","1"
 precondition(indexed.latest.first?.i == "3" && indexed.byID["1"]?.t == "测试")
 precondition(indexed.matchingAuthors("测试", filter: "多作名家") == ["作家"])
 print("Search, catalog ordering and author indexes passed")
+
+precondition(indexed.search("作", sort: "篇幅最短").map(\.i) == ["2", "1"])
+precondition(indexed.search("其他人").map(\.i) == ["3"])
+precondition(indexed.search("其他书").isEmpty)
+precondition(indexed.search("Ｃａｆｅ").map(\.i) == ["2"])
+precondition(indexed.search("作家", sort: "最新上架").map(\.i) == ["1", "2"])
+let pictures = try decoder.decode([Illustration].self, from: Data(#"[[5,1,1,"first"],[1,1,1,"a"],[2,1,1,"b"],[5,1,1,"last"]]"#.utf8))
+let lines = try await loadIllustrations(pictures) { picture in
+    if picture.path == "first" { try await Task.sleep(for: .milliseconds(20)) }
+    return picture.path ?? ""
+}
+precondition(lines == [5: "last", 1: "a", 2: "b"])
+print("Ordered illustration loads passed")

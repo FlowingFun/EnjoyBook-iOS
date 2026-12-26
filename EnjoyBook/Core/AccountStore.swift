@@ -49,6 +49,7 @@ final class AccountStore {
     private(set) var client: APIClient?
     private(set) var account: Account?
     private(set) var state = ReaderState()
+    @ObservationIgnored private var catalogTag: String?
     private(set) var catalog = Catalog(books: [], collections: nil)
     private(set) var busy = false
     private(set) var saving = false
@@ -63,14 +64,20 @@ final class AccountStore {
     var syncIssue: String?
     private var timer: Task<Void, Never>?
 
+    private static let dayKey: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "EEE MMM dd yyyy"
+        formatter.timeZone = .autoupdatingCurrent
+        return formatter
+    }()
+
     var week: [Int] {
         let days = browsing.days
         let calendar = Calendar(identifier: .gregorian)
         let now = Date.now
         let offset = (calendar.component(.weekday, from: now) + 5) % 7
-        let date = DateFormatter()
-        date.locale = Locale(identifier: "en_US_POSIX")
-        date.dateFormat = "EEE MMM dd yyyy"
+        let date = Self.dayKey
         return (0..<7).map { index in
             let day = calendar.date(byAdding: .day, value: index - offset, to: now) ?? now
             return days[date.string(from: day)] ?? 0
@@ -100,6 +107,7 @@ final class AccountStore {
         busy = true
         defer { busy = false }
         do {
+            let session = navigationSession
             let api = try APIClient(address)
             if let credentials {
                 let action = credentials["inviteCode"] == nil ? "login" : "register"
@@ -108,7 +116,9 @@ final class AccountStore {
             let user: Account?
             do { user = try await api.fetch("state") }
             catch ServiceError.http(401) where credentials == nil { user = nil }
-            let library: Catalog = try await api.fetch(user == nil ? "catalog" : "library")
+            let changed = user?.uid != account?.uid || api.origin != client?.origin
+            let tag = changed || user?.role != account?.role ? nil : catalogTag
+            let library = try await api.library(signedIn: user != nil, tag: tag)
             await pendingWrite?.value
             let pending: Pending?
             if let user, let url = pendingURL(for: api, user: user) {
@@ -117,7 +127,7 @@ final class AccountStore {
                     return try? JSONDecoder().decode(Pending.self, from: data)
                 }.value
             } else { pending = nil }
-            let changed = user?.uid != account?.uid || api.origin != client?.origin
+            guard navigationSession == session else { return }
             if changed {
                 reading = nil
                 resetNavigation()
@@ -125,9 +135,16 @@ final class AccountStore {
             client = api
             address = api.site.absoluteString
             if !usesBundledService { UserDefaults.standard.set(address, forKey: "server") }
-            catalog = library
-            account = user
-            state = user?.state ?? ReaderState()
+            // A 304 keeps the decoded indexes and visible grids intact.
+            if let (updated, validator) = library {
+                catalog = updated
+                catalogTag = validator
+            }
+            if changed || account?.rev != user?.rev || account?.role != user?.role || account?.name != user?.name {
+                account = user
+            }
+            let remote = user?.state ?? ReaderState()
+            if state != remote { state = remote }
             syncIssue = nil
             if let user, let pending, pending.base.uid == user.uid {
                 if pending.current != user.state {
@@ -173,6 +190,7 @@ final class AccountStore {
         account = nil
         reading = nil
         state = ReaderState()
+        catalogTag = nil
         catalog = Catalog(books: [], collections: nil)
         syncIssue = nil
     }

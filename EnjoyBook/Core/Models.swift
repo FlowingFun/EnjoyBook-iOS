@@ -10,7 +10,9 @@ struct Catalog: Decodable, Sendable {
     let latest: [Book]
     private let recommended: [Book]
     private let shortest: [Book]
-    private let fields: [String: String]
+    private let fields: [String]
+    private let hanIndex: [UInt64: [Int]]
+    private let sortRanks: [String: [Int]]
     private let authorFields: [String: String]
 
     enum CodingKeys: CodingKey { case books, collections }
@@ -35,10 +37,24 @@ struct Catalog: Decodable, Sendable {
         authorFields = groups.mapValues { list in
             Self.normalize(([list.first?.a ?? "未知作者"] + list.map(\.t)).joined(separator: "\n"))
         }
-        fields = byID.mapValues { book in
+        fields = books.map { book in
             let parts = [book.t, book.a, book.sub, book.edition].compactMap { $0 } + (book.tags ?? [])
             return Self.normalize(parts.joined(separator: " "))
         }
+        // Index single characters and adjacent pairs once, preserving stable catalog order.
+        var postings: [UInt64: [Int]] = [:]
+        for (id, field) in fields.enumerated() {
+            var previous: UInt64 = 0
+            for scalar in field.unicodeScalars {
+                guard Self.isHan(scalar) else { previous = 0; continue }
+                let current = UInt64(scalar.value)
+                if postings[current]?.last != id { postings[current, default: []].append(id) }
+                let pair = previous << 32 | current
+                if previous != 0, postings[pair]?.last != id { postings[pair, default: []].append(id) }
+                previous = current
+            }
+        }
+        hanIndex = postings
         latest = books.sorted { ($0.added ?? 0) > ($1.added ?? 0) }
         shortest = books.sorted { ($0.n ?? Int.max) < ($1.n ?? Int.max) }
         recommended = books.sorted { a, b in
@@ -47,6 +63,15 @@ struct Catalog: Decodable, Sendable {
             if a.rank != b.rank { return (a.rank ?? Int.max) < (b.rank ?? Int.max) }
             return (a.added ?? 0) > (b.added ?? 0)
         }
+        func ranks(_ order: [Book]) -> [Int] {
+            let positions = Dictionary(order.enumerated().map { ($1.i, $0) }, uniquingKeysWith: min)
+            return books.map { positions[$0.i] ?? 0 }
+        }
+        sortRanks = ["推荐排序": ranks(recommended), "篇幅最短": ranks(shortest), "最新上架": ranks(latest)]
+    }
+
+    private static func isHan(_ scalar: Unicode.Scalar) -> Bool {
+        (0x4E00...0x9FFF).contains(scalar.value)
     }
 
     private static func normalize(_ input: String) -> String {
@@ -62,8 +87,20 @@ struct Catalog: Decodable, Sendable {
         default: ordered = books
         }
         guard !query.isEmpty else { return ordered }
-        let needle = Self.normalize(query)
-        return ordered.filter { fields[$0.i]?.contains(needle) == true }
+        var matches: [Int]
+        if query.unicodeScalars.allSatisfy(Self.isHan) {
+            var it = query.unicodeScalars.makeIterator()
+            guard let first = it.next() else { return ordered }
+            var key = UInt64(first.value)
+            if let second = it.next() { key = key << 32 | UInt64(second.value) }
+            guard let candidates = hanIndex[key] else { return [] }
+            matches = it.next() == nil ? candidates : candidates.filter { fields[$0].contains(query) }
+        } else {
+            let needle = Self.normalize(query)
+            matches = fields.indices.filter { fields[$0].contains(needle) }
+        }
+        if let sort, let ranks = sortRanks[sort] { matches.sort { ranks[$0] < ranks[$1] } }
+        return matches.map { books[$0] }
     }
 
     func matchingAuthors(_ query: String, filter: String) -> [String] {
