@@ -21,7 +21,7 @@ struct HomeView: View {
                             NavigationLink { CollectionList(kind: "chart") } label: { shortcut("榜单") }
                             NavigationLink { CollectionList(kind: "topic") } label: { shortcut("书单") }
                             NavigationLink { AuthorsView() } label: { shortcut("作者") }
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.glacierSurface)
                         if !topics.isEmpty {
                             NavigationLink { CollectionList(kind: "topic") } label: { heading("精选书单", "全部 \(topics.count) 辑") }
                             TopicShelf(topics: topics)
@@ -37,7 +37,7 @@ struct HomeView: View {
                         }
                         Text("最近上架").font(.system(size: 19, weight: .bold))
                         BookGrid(books: Array(store.catalog.latest.prefix(12)))
-                    }.buttonStyle(.plain).padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 20)
+                    }.buttonStyle(.glacier).padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 20)
                 } else { SearchResults().padding(.horizontal, 18) }
             }.scrollDismissesKeyboard(.immediately).refreshable { await store.connect() }
         }
@@ -92,7 +92,7 @@ private struct Recommendation: View {
                                    startPoint: .leading, endPoint: .trailing)
                 }
             }.clipShape(RoundedRectangle(cornerRadius: 24))
-        }.buttonStyle(.plain)
+        }.buttonStyle(.glacierCard)
     }
 }
 
@@ -145,7 +145,7 @@ private struct TopicShelf: View {
                                 .frame(width: 24, height: 32)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.glacier)
                         .accessibilityLabel("切换到书单，" + topic.title)
                         .accessibilityAddTraits(active ? .isSelected : [])
                     }
@@ -157,7 +157,7 @@ private struct TopicShelf: View {
 
     private func link(_ topic: CollectionInfo) -> some View {
         NavigationLink { CollectionPage(list: topic) } label: { TopicCard(list: topic) }
-            .buttonStyle(.plain)
+            .buttonStyle(.glacierSurface)
     }
 }
 
@@ -180,7 +180,7 @@ private struct TopicCard: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.padding(14).frame(maxWidth: .infinity, minHeight: 112)
         .background(.white.opacity(0.5), in: RoundedRectangle(cornerRadius: 18))
-        .liquid(RoundedRectangle(cornerRadius: 18))
+        .liquid(RoundedRectangle(cornerRadius: 18), interactive: true)
     }
 }
 
@@ -216,7 +216,7 @@ struct CategoryList: View {
                         }
                     }
                 }
-            }.buttonStyle(.plain).padding(.horizontal, 18).padding(.bottom, 20).frame(maxWidth: 760)
+            }.buttonStyle(.glacierCard).padding(.horizontal, 18).padding(.bottom, 20).frame(maxWidth: 760)
         }.navigationTitle("图书分类").background(Glacier.background.ignoresSafeArea())
     }
 
@@ -258,7 +258,7 @@ struct CollectionList: View {
                 ForEach(lists) { list in
                     NavigationLink { CollectionPage(list: list) } label: {
                         TopicCard(list: list)
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.glacierSurface)
                 }
             }.padding(18).frame(maxWidth: 760)
         }.navigationTitle(kind == "chart" ? "榜单中心" : "精选书单")
@@ -281,7 +281,7 @@ struct BookRow: View {
             } else {
                 NavigationLink { BookDetail(book: book) } label: { row }
             }
-        }.buttonStyle(.plain)
+        }.buttonStyle(.glacier)
     }
     private var row: some View {
         HStack(alignment: .top, spacing: 11) {
@@ -368,7 +368,7 @@ struct AuthorsView: View {
                     ContentUnavailableView {
                         Label("没有匹配的作者", image: "eb-search")
                     } actions: {
-                        Button { query = ""; filter = "全部" } label: { Text("查看全部作者").padding(12).icePill(true) }.buttonStyle(.plain)
+                        Button { query = ""; filter = "全部" } label: { Text("查看全部作者").padding(12).icePill(true) }.buttonStyle(.glacierSurface)
                     }
                 }
                 ForEach(names, id: \.self) { author in
@@ -392,7 +392,7 @@ struct AuthorsView: View {
                                 Text("\(books.count) 部").font(.caption.bold()).fixedSize().foregroundStyle(Glacier.action)
                                 Glyph("chevron-right", 14).foregroundStyle(Glacier.muted)
                             }.padding(14).background(.white.opacity(0.85), in: RoundedRectangle(cornerRadius: 17))
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.glacierCard)
                     }
                 }
             }.padding(18).frame(maxWidth: 760)

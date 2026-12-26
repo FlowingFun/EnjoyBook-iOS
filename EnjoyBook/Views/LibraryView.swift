@@ -39,7 +39,7 @@ struct LibraryView: View {
                 options
             }
             .font(.system(size: 14, weight: .medium)).foregroundStyle(Glacier.detail)
-            .buttonStyle(.plain)
+            .buttonStyle(.glacier)
             if hasOptions {
                 HStack(spacing: 8) {
                     if scope != "全部" { filterTag(scope) { scope = "全部" } }
@@ -57,7 +57,7 @@ struct LibraryView: View {
                             } actions: {
                                 if narrowed {
                                     Button(action: reset) { Text("查看全部图书").padding(12).icePill(true).contentShape(Capsule()) }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(.glacierSurface)
                                 }
                             }
                         } else {
@@ -108,7 +108,7 @@ struct LibraryView: View {
                 .padding(.horizontal, 12).frame(height: 30)
                 .background(Color(rgb: 0xDDEEFF), in: Capsule())
                 .padding(.vertical, 5).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel("移除" + text)
+        }.buttonStyle(.glacier).accessibilityLabel("移除" + text)
     }
 
     private func reset() {
@@ -223,7 +223,7 @@ struct ShelfView: View {
                         }.foregroundStyle(Glacier.action).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                     }
                 }
-            }.font(.system(size: 14, weight: .medium)).lineLimit(1).buttonStyle(.plain).padding(.vertical, 8)
+            }.font(.system(size: 14, weight: .medium)).lineLimit(1).buttonStyle(.glacier).padding(.vertical, 8)
             if books.isEmpty {
                 ContentUnavailableView {
                     Label("书架还是空的", image: "eb-book-open")
@@ -297,7 +297,7 @@ struct NotesView: View {
                                 }
                                 if let text = mark.text, !text.isEmpty { Text(text).foregroundStyle(Glacier.ink) }
                             }.padding(.vertical, 6)
-                        }.buttonStyle(.plain).disabled(book == nil)
+                        }.buttonStyle(.glacier).disabled(book == nil)
                         .swipeActions(allowsFullSwipe: false) {
                             Button("删除", role: .destructive) {
                                 pendingDeletion = mark
@@ -333,14 +333,14 @@ struct SearchResults: View {
                     HStack(spacing: 5) { Glyph("sliders-horizontal", 16); Text("在书库筛选") }
                         .foregroundStyle(Glacier.action).frame(minHeight: 44).contentShape(Rectangle())
                 }
-            }.font(.system(size: 14, weight: .medium)).buttonStyle(.plain)
+            }.font(.system(size: 14, weight: .medium)).buttonStyle(.glacier)
             if books.isEmpty {
                 ContentUnavailableView {
                     Label("没有匹配的图书", image: "eb-search")
                 } description: { Text("试试更短的书名、作者或标签。") }
                 actions: {
                     Button { store.query = "" } label: { Text("清空搜索").padding(12).icePill(true).contentShape(Capsule()) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.glacierSurface)
                 }
             } else { BookGrid(books: books) }
         }.padding(.bottom, 20)

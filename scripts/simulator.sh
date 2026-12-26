@@ -6,6 +6,9 @@ rm -rf "$out"
 mkdir -p "$out/screens"
 cp -R EnjoyBook EnjoyBook.xcodeproj "$out/"
 cd "$out"
+# Freeze the held state in simulator copies only. Native Glass still requires
+# a physical pointer, so this validates the custom highlight and fallback.
+sed -i '' 's/let down = configuration.isPressed \&\& enabled/let down = (configuration.isPressed || ProcessInfo.processInfo.environment["SCREEN"]?.hasSuffix("Held") == true) \&\& enabled/' EnjoyBook/Components/Glacier.swift
 # Synthetic metadata only. The gallery target never connects to a service.
 cat >> EnjoyBook/Core/AccountStore.swift <<'SWIFT'
 
@@ -443,8 +446,8 @@ ready="$container/Documents/ready"
 failures=0
 inkPages="readInk readInkNext readInkMenu readInkSettings readArt readInkArt"
 boundaryPages="readNightTheme readNightLive readDeepPatterns readDeepType readTurn readWarm readBack readNightNotes readDeepTOC readNightJump readDeepEditor readNightFailure"
-libraryPages="home categories categoryBooks categoryAll admin adminOpen adminCode adminClosed adminRevoke selection shelf detail homeMiddle homeLast launch rank rankFilled avatar library navigation filtered profile login register recent recentFilled search empty topics charts collection authors notes notesFilled connectionError syncError"
-readerPages="read read2 readMenu readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
+libraryPages="home homeHeld categories categoryBooks categoryAll admin adminOpen adminCode adminClosed adminRevoke selection shelf detail homeMiddle homeLast launch rank rankFilled avatar library navigation filtered profile login register recent recentFilled search empty topics charts collection authors notes notesFilled connectionError syncError"
+readerPages="read read2 readMenu readMenuHeld readInkHeld readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
 case "${GALLERY_SUITE:-all}" in
     library) pages="$libraryPages" ;;
     reader) pages="$readerPages" ;;

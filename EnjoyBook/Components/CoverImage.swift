@@ -65,11 +65,11 @@ private struct BookCell: View {
                 selection.wrappedValue = ids
             } label: {
                 BookTile(book: book, chosen: chosen, pct: progress).equatable()
-            }.buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : [])
+            }.buttonStyle(.glacierCard).accessibilityAddTraits(chosen ? .isSelected : [])
         } else {
             NavigationLink { BookDetail(book: book) } label: {
                 BookTile(book: book, chosen: nil, pct: progress).equatable()
-            }.buttonStyle(.plain)
+            }.buttonStyle(.glacierCard)
             .contextMenu {
                 Button(store.browsing.pos[book.i] == nil ? "开始阅读" : "继续阅读") { store.open(book) }
                 ShelfButton(book: book)
@@ -151,7 +151,7 @@ struct BookDetail: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) { actions(saved != nil, onShelf) }
                     VStack(spacing: 10) { actions(saved != nil, onShelf) }
-                }.buttonStyle(.plain)
+                }.buttonStyle(.glacierSurface)
                 if let summary = book.summary, !summary.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("内容简介").font(.headline).foregroundStyle(Glacier.title)

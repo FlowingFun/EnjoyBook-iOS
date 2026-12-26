@@ -128,7 +128,7 @@ struct ReaderView: View {
             }
             .frame(height: 36).opacity(focus && hasPage ? 1 : 0).disabled(!focus || loading || failure != nil)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glacier)
         .font(.system(size: 12).monospacedDigit())
         .foregroundStyle(paper.runningInk)
         .padding(.horizontal, book.isAlbum ? 6 : margin)
@@ -159,6 +159,8 @@ struct ReaderView: View {
                 }
             }
         }
+        .buttonStyle(.glacier)
+        .environment(\.inkButtons, paper.eink)
         .tint(paper.accent)
         .background {
             paper.surface(texture: texture).ignoresSafeArea()
@@ -198,6 +200,7 @@ struct ReaderView: View {
                     case .notes: notes
                     }
                 }
+                .buttonStyle(.glacier)
                 .scrollContentBackground(.hidden)
                 .background(paper.background.ignoresSafeArea())
                 .toolbarColorScheme(panelScheme, for: .navigationBar)
@@ -213,6 +216,7 @@ struct ReaderView: View {
             }
             // A sheet owns its UIKit appearance, even when the reader underneath
             // already uses a dark paper. Update it while the picker is still open.
+            .environment(\.inkButtons, paper.eink)
             .environment(\.colorScheme, panelScheme)
             .preferredColorScheme(panelScheme)
             .presentationBackground(paper.background)
@@ -293,7 +297,7 @@ struct ReaderView: View {
                 Button { focus = true } label: { Label("专注阅读", image: "eb-maximize") }
                 if book.isAlbum { Button("恢复整页") { zoomReset = UUID() } }
             } label: { Glyph("ellipsis", 23).frame(width: 46, height: 44) }.accessibilityLabel("更多")
-        }.foregroundStyle(paper.toolbarInk).buttonStyle(.plain).frame(height: 50)
+        }.foregroundStyle(paper.toolbarInk).buttonStyle(.glacier).frame(height: 50)
             .readerBar(paper).padding(.horizontal, 12)
     }
 
@@ -317,7 +321,7 @@ struct ReaderView: View {
             tool("palette", "主题", .colors)
             tool(book.isAlbum ? "zoom-in" : "type", book.isAlbum ? "图页" : "文字", .settings)
         }
-        .foregroundStyle(paper.toolbarInk).buttonStyle(.plain)
+        .foregroundStyle(paper.toolbarInk).buttonStyle(.glacier)
         .padding(.horizontal, 6).frame(height: 62)
         .readerBar(paper)
         .padding(.horizontal, 12).padding(.bottom, 10)
@@ -325,7 +329,7 @@ struct ReaderView: View {
 
     private var notes: some View {
         List {
-            Button { sheet = .note } label: { Label("写笔记", image: "eb-pen-line") }
+            Button { sheet = .note } label: { Label("写笔记", image: "eb-pen-line").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
             if !store.state.notes.contains(where: { $0.i == book.i }) {
                 Text("本书还没有笔记").foregroundStyle(paper.accent)
             }
@@ -342,7 +346,7 @@ struct ReaderView: View {
                 } label: {
                     let title = [mark.text, mark.quote, mark.heading].compactMap { $0 }.first { !$0.isEmpty }
                     Label(title ?? "第 \(mark.ch + 1) 章", image: mark.pin == true ? "eb-bookmark" : "eb-quote")
-                        .lineLimit(3)
+                        .lineLimit(3).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
             }
         }.navigationTitle("笔记与书签").navigationBarTitleDisplayMode(.inline)
@@ -574,7 +578,7 @@ struct ReaderView: View {
                 Text(patterns ? PaperTexture.names[index] : swatch.name).font(.caption)
                     .fontWeight(selected ? .semibold : .regular)
             }
-        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+        }.buttonStyle(.glacier).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var draftChanged: Bool { !thought.isEmpty || quote != originalQuote }

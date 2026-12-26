@@ -37,6 +37,74 @@ struct Glyph: View {
     }
 }
 
+// Observe the system press state, so a scroll, drag or cancelled tap releases
+// the highlight without installing a competing gesture recognizer.
+extension EnvironmentValues {
+    @Entry var inkButtons = false
+    @Entry var surfacePressed = false
+}
+
+private struct PressReflection<S: InsettableShape>: View {
+    let shape: S
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let light = Color.white.opacity(scheme == .dark ? 0.14 : 0.34)
+        shape.fill(LinearGradient(colors: [light, .clear, Color(rgb: 0x5AA8EB).opacity(0.13)],
+                                  startPoint: .topLeading, endPoint: .bottomTrailing))
+            .overlay(shape.strokeBorder(
+                LinearGradient(colors: [.white.opacity(0.78), .clear, .white.opacity(0.44)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+struct GlacierPressStyle: ButtonStyle {
+    enum Kind { case control, surface, card }
+    let kind: Kind
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.inkButtons) private var ink
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let down = configuration.isPressed && enabled
+        let moving = down && !still && !ink
+        let highlight = down && !opaque && !ink
+        let card = kind == .card
+        let outline = RoundedRectangle(cornerRadius: card ? 16 : 24, style: .continuous)
+        configuration.label
+            .environment(\.surfacePressed, highlight && kind == .surface)
+            .background {
+                // Bare icons get a lens only during contact. Large grids and
+                // existing glass surfaces never acquire another material.
+                #if compiler(>=6.2)
+                if #available(iOS 26, *), highlight && kind == .control && !still {
+                    Color.clear.glassEffect(.clear.interactive(), in: outline)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+                #endif
+            }
+            .overlay {
+                if highlight && kind != .surface {
+                    PressReflection(shape: outline)
+                        .transition(.opacity)
+                }
+            }
+            .opacity(down && (opaque || ink) ? 0.68 : 1)
+            .scaleEffect(x: moving ? (card ? 0.986 : 0.97) : 1,
+                         y: moving ? (card ? 0.986 : 0.95) : 1)
+            .animation(still || ink ? nil : (down ? .easeOut(duration: 0.075) : .spring(duration: 0.26, bounce: 0.18)),
+                       value: down)
+    }
+}
+
+extension ButtonStyle where Self == GlacierPressStyle {
+    static var glacier: Self { Self(kind: .control) }
+    static var glacierCard: Self { Self(kind: .card) }
+    static var glacierSurface: Self { Self(kind: .surface) }
+}
+
 // Native toolbar buttons get their chrome and touch target from the bar.
 struct SheetCloseButton: View {
     var inToolbar = false
@@ -65,7 +133,11 @@ private struct LiquidSurface<S: InsettableShape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     let shape: S
     let selected: Bool
+    @Environment(\.surfacePressed) private var pressed
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.isEnabled) private var enabled
     let neutral: Bool
+    let interactive: Bool
 
     private var edge: LinearGradient {
         LinearGradient(colors: [.white.opacity(0.92), .white.opacity(0.12),
@@ -79,11 +151,12 @@ private struct LiquidSurface<S: InsettableShape>: ViewModifier {
         } else {
             #if compiler(>=6.2)
             if #available(iOS 26, *) {
-                if selected {
-                    content.glassEffect(.regular.tint(Color(rgb: 0x7CC3FF).opacity(0.30)), in: shape)
-                } else {
-                    content.glassEffect(.regular, in: shape)
-                }
+                // One material per control. Never nest another glass button inside it.
+                let glass = selected ? Glass.regular.tint(Color(rgb: 0x7CC3FF).opacity(0.30)) : .regular
+                content.glassEffect(glass.interactive(interactive && enabled && !still), in: shape)
+                    .overlay {
+                        if still && pressed && interactive { PressReflection(shape: shape) }
+                    }
             } else {
                 fallback(content)
             }
@@ -95,6 +168,7 @@ private struct LiquidSurface<S: InsettableShape>: ViewModifier {
 
     private func fallback(_ content: Content) -> some View {
         content
+            .overlay { if pressed && interactive { PressReflection(shape: shape) } }
             .background {
                 shape.fill(.ultraThinMaterial)
                     .overlay(shape.fill(Glacier.ice.opacity(neutral ? 0 : (selected ? 0.62 : 0.18))))
@@ -105,13 +179,13 @@ private struct LiquidSurface<S: InsettableShape>: ViewModifier {
 }
 
 extension View {
-    func liquid<S: InsettableShape>(_ shape: S, selected: Bool = false, neutral: Bool = false) -> some View {
-        modifier(LiquidSurface(shape: shape, selected: selected, neutral: neutral))
+    func liquid<S: InsettableShape>(_ shape: S, selected: Bool = false, neutral: Bool = false, interactive: Bool = false) -> some View {
+        modifier(LiquidSurface(shape: shape, selected: selected, neutral: neutral, interactive: interactive))
     }
 
     func icePill(_ selected: Bool, radius: CGFloat = 40) -> some View {
         foregroundStyle(selected ? Glacier.action : Glacier.body)
-            .liquid(RoundedRectangle(cornerRadius: radius, style: .continuous), selected: selected)
+            .liquid(RoundedRectangle(cornerRadius: radius, style: .continuous), selected: selected, interactive: true)
     }
 
 }
@@ -143,8 +217,8 @@ struct SearchHeader: View {
             Button { editing = false; store.showProfile() } label: {
                 if store.account == nil { Glyph("user-round", 21).frame(width: 40, height: 40).icePill(true) }
                 else { ProfileFace(size: 40) }
-            }.accessibilityLabel(store.account == nil ? "登录" : "我")
-        }.buttonStyle(.plain).padding(.vertical, 8)
+            }.buttonStyle(store.account == nil ? GlacierPressStyle.glacierSurface : .glacier).accessibilityLabel(store.account == nil ? "登录" : "我")
+        }.buttonStyle(.glacier).padding(.vertical, 8)
             .onDisappear { editing = false }
     }
 }
@@ -157,6 +231,6 @@ struct BrowseLibraryButton: View {
             HStack(spacing: 6) { Text("逛逛书库"); Glyph("arrow-right", 15) }
                 .font(.system(size: 15, weight: .semibold))
                 .padding(.horizontal, 20).frame(height: 44).icePill(true).contentShape(Capsule())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.glacierSurface)
     }
 }

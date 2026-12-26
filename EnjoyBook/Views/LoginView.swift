@@ -72,7 +72,7 @@ struct LoginView: View {
                         Text(register ? "注册并登录" : "登录").font(.system(size: 17, weight: .semibold))
                         if store.busy { ProgressView() } else { Glyph("arrow-right") }
                     }.frame(maxWidth: .infinity).frame(height: 54).icePill(true, radius: 16)
-                }.disabled(!ready).opacity(ready ? 1 : 0.68)
+                }.buttonStyle(.glacierSurface).disabled(!ready).opacity(ready ? 1 : 0.68)
                 HStack(spacing: 6) {
                     Text(register ? "已有账号？" : "还没有账号？").foregroundStyle(Glacier.detail)
                     Button(register ? "返回登录" : "使用邀请码注册") {
@@ -84,7 +84,7 @@ struct LoginView: View {
                 }.font(.system(size: 14)).frame(maxWidth: .infinity)
                 if !store.usesBundledService { Button("游客浏览") { submit(nil) }.frame(maxWidth: .infinity) }
             }
-            .buttonStyle(.plain).padding(28).frame(maxWidth: 540)
+            .buttonStyle(.glacier).padding(28).frame(maxWidth: 540)
         }
         .foregroundStyle(Glacier.title).textInputAutocapitalization(.never).autocorrectionDisabled()
         .presentationDetents([.height(store.usesBundledService ? (register ? 630 : 520) : (register ? 760 : 650)), .large])

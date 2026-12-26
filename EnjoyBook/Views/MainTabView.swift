@@ -32,6 +32,7 @@ struct MainTabView: View {
                 }
             }
         }
+        .buttonStyle(.glacier)
         .sheet(isPresented: $model.login) { LoginView().scrollIndicators(.hidden).preferredColorScheme(.light) }
         .fullScreenCover(item: $model.reading) { reading in
             if let client = store.client { ReaderView(reading: reading, api: client).scrollIndicators(.hidden) }
@@ -72,6 +73,7 @@ private struct TabRoots: View {
         if current == index || visited.contains(index) {
             NavigationStack {
                 content()
+                    .buttonStyle(.glacier)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .foregroundStyle(Glacier.ink)
                     .background(Glacier.background.ignoresSafeArea())
@@ -151,7 +153,7 @@ private struct DockButtons: View, Equatable {
                         .equatable()
                         .frame(width: width, height: 54)
                         .contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityAddTraits(selection == i ? .isSelected : [])
+                }.buttonStyle(.glacier).accessibilityAddTraits(selection == i ? .isSelected : [])
             }
         }
     }

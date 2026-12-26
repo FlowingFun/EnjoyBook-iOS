@@ -22,7 +22,19 @@ print("Sheet controls, hidden drag indicators and flash-free e-ink verified")
 assert "shelfRecent" not in source
 assert views["SettingsView"].count("NavigationLink { RecentReadingView() }") == 2
 assert "NavigationLink { RecentReadingView() }" in views["LibraryView"]
-assert ".interactive(" not in views["Glacier"]
+# Only the existing material or a bare control can respond with a glass lens.
+glass = views["Glacier"]
+assert "highlight && kind == .control && !still" in glass
+assert "glass.interactive(interactive && enabled && !still)" in glass
+assert "highlight && kind != .surface" in glass
+assert "configuration.isPressed && enabled" in glass
+assert "down && !opaque && !ink" in glass
+assert "still || ink ? nil" in glass
+assert ".buttonStyle(.plain)" not in source
+assert '.buttonStyle(.glacierSurface)' in views["HomeView"]
+assert reader.count(r'.environment(\.inkButtons, paper.eink)') == 2
+assert ".gesture(" not in glass and ".onTapGesture" not in glass
+print("Glass press styles, single surfaces and low-motion controls verified")
 assert ".id(store.tab)" not in source
 assert ".scrollIndicators(.hidden)" in views["MainTabView"]
 assert not re.search(r"shows(Vertical|Horizontal)ScrollIndicator = true", source)

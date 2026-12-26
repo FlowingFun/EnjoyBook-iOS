@@ -54,10 +54,10 @@ struct SettingsView: View {
                         Button("取消", role: .cancel) {}
                     }
                 }
-                .buttonStyle(.plain).padding(18).frame(maxWidth: 720)
+                .buttonStyle(.glacier).padding(18).frame(maxWidth: 720)
             }
         }
-        .sheet(isPresented: $avatar) { AvatarPanel().scrollIndicators(.hidden).preferredColorScheme(.light) }
+        .sheet(isPresented: $avatar) { AvatarPanel().buttonStyle(.glacier).scrollIndicators(.hidden).preferredColorScheme(.light) }
         .onChange(of: store.account?.uid) {
             inviteCodes.removeAll()
             update = nil
@@ -246,7 +246,7 @@ private struct InvitationManager: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityValue(expanded ? "已展开" : "已收起")
+            }.buttonStyle(.glacier).accessibilityValue(expanded ? "已展开" : "已收起")
             if expanded {
                 Button {
                     Task { await request("invite") }
@@ -259,7 +259,7 @@ private struct InvitationManager: View {
                     .font(.system(size: 15, weight: .semibold))
                     .padding(.horizontal, 15).frame(height: 36).icePill(true)
                     .frame(minHeight: 44).fixedSize().contentShape(Rectangle())
-                }.buttonStyle(.plain).disabled(busy || !loaded)
+                }.buttonStyle(.glacierSurface).disabled(busy || !loaded)
                     .accessibilityLabel(generating ? "正在生成邀请码" : "生成邀请码")
             }
         }.padding(.horizontal, 16).padding(.vertical, expanded ? 12 : 6)
@@ -270,7 +270,7 @@ private struct InvitationManager: View {
         Button { pending = item } label: {
             Text("撤销").frame(minWidth: 48, minHeight: 44, alignment: .trailing)
                 .foregroundStyle(Glacier.error).contentShape(Rectangle())
-        }.buttonStyle(.plain).font(.system(size: 14, weight: .semibold)).disabled(busy)
+        }.buttonStyle(.glacier).font(.system(size: 14, weight: .semibold)).disabled(busy)
             .accessibilityLabel("撤销邀请码 #\(item.id)")
     }
 
@@ -311,7 +311,7 @@ private struct InvitationManager: View {
                             Text(copied == item.id ? "已复制" : "复制邀请码")
                         }.padding(.horizontal, 14).frame(height: 36).icePill(true)
                             .frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).font(.system(size: 14, weight: .semibold))
+                    }.buttonStyle(.glacierSurface).font(.system(size: 14, weight: .semibold))
                     Spacer()
                     revokeButton(item)
                 }
@@ -488,10 +488,10 @@ private struct AvatarPanel: View {
                         Text("更换后会同步到你的所有登录设备").font(.caption).foregroundStyle(Glacier.detail)
                         HStack {
                             PhotosPicker(selection: $photo, matching: .images) {
-                                Text("上传照片")
-                            }.padding(10).icePill(true)
+                                Text("上传照片").padding(10).icePill(true)
+                            }
                             Button { set("") } label: { Text("恢复默认").padding(10).icePill(false) }
-                        }.buttonStyle(.plain).font(.subheadline)
+                        }.buttonStyle(.glacierSurface).font(.subheadline)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
                     .background(Glacier.ice.opacity(0.58), in: RoundedRectangle(cornerRadius: 16))
