@@ -34,6 +34,28 @@ struct Glyph: View {
     }
 }
 
+// Native toolbar buttons get their chrome and touch target from the bar.
+struct SheetCloseButton: View {
+    var inToolbar = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            if inToolbar {
+                Glyph("x", 18)
+            } else {
+                Glyph("x", 18)
+                    .foregroundStyle(Glacier.detail)
+                    .frame(width: 34, height: 34)
+                    .background(Glacier.detail.opacity(0.07), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+        }
+        .accessibilityLabel("关闭")
+    }
+}
+
 // Keep controls over live content so the system can sample the moving backdrop.
 // On older OS versions use a translucent material with a light-catching edge.
 private struct LiquidSurface<S: InsettableShape>: ViewModifier {

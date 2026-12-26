@@ -229,8 +229,10 @@ extension ReaderView {
         if ink {
             precondition(paper.eink && paper.stroke < -1 && UIImage(named: "InkGrain") != nil)
             if mode == "readInkNext" {
+                TurnSamples.shared.reset()
                 turn(1)
-                precondition(page == 1 && refreshID == 0)
+                try? await Task.sleep(for: .milliseconds(350))
+                precondition(page == 1 && TurnSamples.shared.count == 0)
             }
         }
         focus = ["readCream", "readMint", "readBlue", "readPink", "read", "read2", "readInk", "readInkNext", "readArt", "readInkArt"].contains(mode ?? "")

@@ -17,9 +17,7 @@ struct LoginView: View {
                     Image("Brand").resizable().frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 10))
                     Text("海盐阅读").font(.system(size: 20, weight: .bold)).foregroundStyle(Color(rgb: 0x193651))
                     Spacer()
-                    Button { dismiss() } label: {
-                        Glyph("x", 18).frame(width: 34, height: 34).background(Glacier.detail.opacity(0.07), in: Circle())
-                    }.foregroundStyle(Glacier.detail).accessibilityLabel("关闭")
+                    SheetCloseButton { dismiss() }
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Text(register ? "创建账号" : "欢迎回来").font(.system(size: 24, weight: .bold))

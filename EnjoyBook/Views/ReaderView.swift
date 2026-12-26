@@ -13,12 +13,6 @@ struct ReaderView: View {
     @AppStorage("readerIndent") private var indent = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var systemScheme
-    @Environment(\.accessibilityDimFlashingLights) private var dimFlashes
-    @AppStorage("inkRefresh") private var inkRefresh: InkRefresh = .quick
-    @State private var turnCount = 0
-    @State private var refreshID = 0
-    @State private var lastRefresh: ContinuousClock.Instant?
-    @State private var refreshOpacity = 0.0
     @AppStorage("readerDay") private var dayPaper = 0
     @AppStorage("readerNight") private var nightPaper = 2
     @AppStorage("readerAutomatic") private var autoNight = false
@@ -165,20 +159,6 @@ struct ReaderView: View {
         .background {
             paper.surface(texture: texture).ignoresSafeArea()
         }
-        .overlay {
-            if paper.eink && !reduceMotion && !dimFlashes && refreshOpacity > 0 {
-                Color.white.opacity(refreshOpacity).blendMode(.difference).ignoresSafeArea()
-                    .allowsHitTesting(false).accessibilityHidden(true)
-            }
-        }
-        .task(id: refreshID) {
-            guard refreshID > 0, paper.eink, !reduceMotion, !dimFlashes else { return }
-            refreshOpacity = 0.82
-            try? await Task.sleep(for: .milliseconds(70))
-            withAnimation(.linear(duration: 0.08)) { refreshOpacity = 0 }
-        }
-        .onChange(of: inkRefresh) { turnCount = 0 }
-        .onChange(of: paper.eink) { turnCount = 0 }
         .overlay { Color.black.opacity(shade).ignoresSafeArea().allowsHitTesting(false) }
         .preferredColorScheme(autoNight ? nil : (paper.night ? .dark : .light))
         .onChange(of: systemScheme, initial: true) { _, scheme in
@@ -219,8 +199,8 @@ struct ReaderView: View {
                 .toolbarColorScheme(panelScheme, for: .navigationBar)
                 .foregroundStyle(Color(uiColor: paper.ink))
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button { sheet = nil } label: { Glyph("x", 17) }.accessibilityLabel("关闭")
+                    ToolbarItem(placement: .topBarTrailing) {
+                        SheetCloseButton(inToolbar: true) { sheet = nil }
                     }
                 }
             }
@@ -231,8 +211,8 @@ struct ReaderView: View {
             .presentationBackground(paper.background)
             .tint(paper.accent)
             .presentationCornerRadius(paper.eink ? 12 : nil)
-            .presentationDragIndicator(.visible)
-            .presentationDetents([.height(panel == .jump ? 290 : panel == .settings ? 452 : panel == .colors && paper.eink ? 605 : 505), .large])
+            .presentationDragIndicator(.hidden)
+            .presentationDetents([.height(panel == .jump ? 290 : panel == .settings ? 452 : 505), .large])
             .presentationBackgroundInteraction(.disabled)
         }
     }
@@ -493,7 +473,6 @@ struct ReaderView: View {
                         sample(i)
                     }
                 }
-                if paper.eink { refreshOptions }
                 Divider()
                 HStack {
                     Button {
@@ -507,19 +486,6 @@ struct ReaderView: View {
                 }
             }.font(.system(size: 14)).padding(20)
         }.navigationTitle("阅读主题").navigationBarTitleDisplayMode(.inline)
-    }
-
-    private var refreshOptions: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text("墨水屏翻页刷新").fontWeight(.medium)
-            Picker("整页刷新", selection: $inkRefresh) {
-                Text("不闪屏").tag(InkRefresh.quick)
-                Text("每 6 页").tag(InkRefresh.periodic)
-                Text("每页").tag(InkRefresh.everyPage)
-            }.pickerStyle(.segmented).disabled(reduceMotion || dimFlashes)
-            Text(reduceMotion || dimFlashes ? "系统辅助功能已关闭闪屏。" : "整页刷新会短暂反色，仅在翻页模式下生效。")
-                .font(.caption).foregroundStyle(paper.accent)
-        }
     }
 
     private func sample(_ index: Int) -> some View {
@@ -556,12 +522,14 @@ struct ReaderView: View {
             Section("笔记") { TextField("笔记", text: $thought, prompt: Text("写下你的想法").foregroundColor(paper.accent), axis: .vertical).lineLimit(4...10) }
         }.navigationTitle("写笔记").navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            Button("保存") {
-                addNote(false)
-                sheet = nil
-                quote = ""
-                thought = ""
-            }.disabled((quote.isEmpty && thought.isEmpty) || quote.unicodeScalars.count > 4000 || thought.unicodeScalars.count > 4000)
+            ToolbarItem(placement: .topBarLeading) {
+                Button("保存") {
+                    addNote(false)
+                    sheet = nil
+                    quote = ""
+                    thought = ""
+                }.disabled((quote.isEmpty && thought.isEmpty) || quote.unicodeScalars.count > 4000 || thought.unicodeScalars.count > 4000)
+            }
         }
     }
 
@@ -634,17 +602,6 @@ struct ReaderView: View {
         } catch { /* The old page remains valid if another reflow supersedes us. */ }
     }
 
-    private func refreshInk() {
-        guard paper.eink, book.isAlbum || !scroll else { return }
-        turnCount += 1
-        let now = ContinuousClock.now
-        let elapsed = lastRefresh?.duration(to: now) ?? .seconds(2)
-        guard inkRefresh.shouldRefresh(turn: turnCount, elapsed: elapsed, reduceMotion: reduceMotion,
-                                      dimFlashes: dimFlashes) else { return }
-        lastRefresh = now
-        refreshID += 1
-    }
-
     private func turn(_ delta: Int) {
         if delta == 0 { toggleControls(); return }
         guard !loading else { return }
@@ -654,7 +611,6 @@ struct ReaderView: View {
         if !book.isAlbum && !scroll && pages.ranges.indices.contains(page + delta) {
             page += delta
             ratio = pages.starts[page]
-            refreshInk()
             save()
         } else if toc.indices.contains(ch + delta) {
             let index = ch + delta
@@ -741,7 +697,6 @@ struct ReaderView: View {
                 display(result, at: index, anchor: anchor, pageTurn: target.pageTurn)
                 break
             }
-            if target.pageTurn && book.isAlbum { refreshInk() }
             save()
             prefetch()
         } catch {

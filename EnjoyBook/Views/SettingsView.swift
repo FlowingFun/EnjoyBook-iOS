@@ -231,7 +231,7 @@ private struct AvatarPanel: View {
                 HStack {
                     Text("个人头像").font(.title3.bold())
                     Spacer()
-                    Button { dismiss() } label: { Glyph("x").padding(8) }.accessibilityLabel("关闭")
+                    SheetCloseButton { dismiss() }
                 }
                 HStack(spacing: 16) {
                     ProfileFace(size: 72)
@@ -264,6 +264,7 @@ private struct AvatarPanel: View {
                 }
             }.padding(20)
         }
+        .presentationDragIndicator(.hidden)
         .presentationDetents([.height(460), .large])
         .task(id: photo) {
             guard let photo else { return }

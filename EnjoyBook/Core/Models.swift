@@ -357,12 +357,3 @@ enum InkDisplay {
         return UInt8((level * a + 7) / 15)
     }
 }
-
-enum InkRefresh: Int {
-    case quick, periodic, everyPage
-
-    func shouldRefresh(turn: Int, elapsed: Duration, reduceMotion: Bool, dimFlashes: Bool) -> Bool {
-        guard !reduceMotion, !dimFlashes, elapsed >= .milliseconds(1250), turn > 0 else { return false }
-        return self == .everyPage || (self == .periodic && turn.isMultiple(of: 6))
-    }
-}

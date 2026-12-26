@@ -82,15 +82,7 @@ for i in 0..<16 {
     precondition(shade <= 124)
     precondition(shade == InkDisplay.gray(0, 124, 80, alpha: 124, x: 4 + i % 4, y: 4 + i / 4))
 }
-for i in 1...13 {
-    precondition(InkRefresh.periodic.shouldRefresh(turn: i, elapsed: .seconds(2), reduceMotion: false, dimFlashes: false) == (i % 6 == 0))
-    precondition(!InkRefresh.quick.shouldRefresh(turn: i, elapsed: .seconds(2), reduceMotion: false, dimFlashes: false))
-}
-precondition(!InkRefresh.everyPage.shouldRefresh(turn: 1, elapsed: .seconds(1), reduceMotion: false, dimFlashes: false))
-precondition(!InkRefresh.everyPage.shouldRefresh(turn: 1, elapsed: .seconds(2), reduceMotion: true, dimFlashes: false))
-precondition(!InkRefresh.everyPage.shouldRefresh(turn: 1, elapsed: .seconds(2), reduceMotion: false, dimFlashes: true))
-precondition(InkRefresh.everyPage.shouldRefresh(turn: 1, elapsed: .seconds(2), reduceMotion: false, dimFlashes: false))
-print("16-level ink, alpha, refresh cadence and accessibility passed")
+print("16-level ink, alpha and stable dithering passed")
 let indexed = try decoder.decode(Catalog.self, from: Data(#"""
 {"books":[{"i":"1","t":"测试","a":"作家","n":800,"rank":2,"tags":["标签"]},
 {"i":"2","t":"Café","a":"作家","n":500,"rank":1},{"i":"3","t":"其他","added":9,"a":"其他人"}]}
