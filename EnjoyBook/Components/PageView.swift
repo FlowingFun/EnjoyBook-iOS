@@ -195,6 +195,15 @@ struct PageSpread: View {
         .frame(width: width, height: pages.size.height)
         .clipped()
         .contentShape(Rectangle())
+        .overlay {
+            HStack(spacing: 0) {
+                Color.clear.frame(width: margin).contentShape(Rectangle())
+                    .onTapGesture { if !selecting { turn(focus ? -1 : 0) } }
+                Spacer()
+                Color.clear.frame(width: margin).contentShape(Rectangle())
+                    .onTapGesture { if !selecting { turn(focus ? 1 : 0) } }
+            }.accessibilityHidden(true)
+        }
         .simultaneousGesture(DragGesture(minimumDistance: 12)
             .updating($translation) { value, state, _ in
                 if !selecting && abs(value.translation.width) > abs(value.translation.height) {

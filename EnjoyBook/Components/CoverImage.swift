@@ -9,8 +9,11 @@ struct CoverImage: View {
             image.resizable().scaledToFit()
         } placeholder: {
             ZStack {
-                LinearGradient(colors: [.cyan.opacity(0.2), .blue.opacity(0.28)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                Text(book.t).font(.system(.caption, design: .serif)).lineLimit(4).padding(6)
+                LinearGradient(colors: [Color(rgb: 0xE4F4FB), Color(rgb: 0xB7DAF1)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                LinearGradient(colors: [.black.opacity(0.08), .white.opacity(0.2), .clear],
+                               startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 6).frame(maxWidth: .infinity, alignment: .leading)
+                Text(book.t).font(.system(.caption, design: .serif)).foregroundStyle(Glacier.title).lineLimit(4).padding(6)
             }
         }
         .aspectRatio(0.71, contentMode: .fit)
