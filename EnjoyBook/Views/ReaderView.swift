@@ -35,6 +35,7 @@ struct ReaderView: View {
     @State private var buffer = ReadingWindow()
     @State private var warming: Task<Void, Never>?
     @State private var slow = false
+    @State private var enteringBackwards = false
     @State private var plate: UIImage?
     @State private var pages = Pages()
     @State private var ch = 0
@@ -88,7 +89,7 @@ struct ReaderView: View {
                         } description: {
                             Text(failure)
                         } actions: {
-                            Button("重试") { request = Destination(chapter: request.chapter, anchor: request.anchor) }
+                            Button("重试") { request = Destination(chapter: request.chapter, anchor: request.anchor, pageTurn: request.pageTurn) }
                         }
                     } else if loading && !hasPage { ProgressView() }
                     else if let plate {
@@ -102,10 +103,12 @@ struct ReaderView: View {
                                 .frame(width: geometry.size.width, height: geometry.size.height)
                                 .clipped().id(ch)
                         } else {
-                            PageSpread(pages: pages, page: page, focus: focus, paper: paper,
+                            PageSpread(pages: pages, page: page,
+                                       previous: page == 0 ? buffer.cached(ch - 1, metrics)?.pages : nil,
+                                       next: page + 1 == pages.ranges.count ? buffer.cached(ch + 1, metrics)?.pages : nil,
+                                       enteringBackwards: enteringBackwards, focus: focus, paper: paper,
                                        texture: texture, margin: margin,
                                        selected: { quote = $0 }, turn: turn)
-                                .id(ch)
                         }
                     }
                 }
@@ -149,7 +152,7 @@ struct ReaderView: View {
                 if let failure {
                     HStack {
                         Text(failure).lineLimit(2)
-                        Button("重试") { request = Destination(chapter: request.chapter, anchor: request.anchor) }
+                        Button("重试") { request = Destination(chapter: request.chapter, anchor: request.anchor, pageTurn: request.pageTurn) }
                         Button("取消") { self.failure = nil }
                     }.font(.footnote).padding(12).readerBar(paper).padding(.bottom, 84)
                 } else if loading && slow {
@@ -220,6 +223,12 @@ struct ReaderView: View {
                     }
                 }
             }
+            // A sheet owns its UIKit appearance, even when the reader underneath
+            // already uses a dark paper. Update it while the picker is still open.
+            .toolbarColorScheme(panelScheme, for: .navigationBar)
+            .environment(\.colorScheme, panelScheme)
+            .preferredColorScheme(panelScheme)
+            .presentationBackground(paper.background)
             .tint(paper.accent)
             .presentationCornerRadius(paper.eink ? 12 : nil)
             .presentationDragIndicator(.visible)
@@ -227,6 +236,8 @@ struct ReaderView: View {
             .presentationBackgroundInteraction(.disabled)
         }
     }
+
+    private var panelScheme: ColorScheme { paper.night ? .dark : .light }
 
     private var preferences: ReaderPreferences {
         ReaderPreferences(size: fontSize, line: lineHeight, margin: margin, serif: serif, bold: bold,
@@ -417,7 +428,7 @@ struct ReaderView: View {
             Text(name).frame(width: 42, alignment: .leading)
             Slider(value: value, in: range, step: step).accessibilityLabel(name)
             Text(value.wrappedValue.formatted(.number.precision(.fractionLength(0...2))))
-                .foregroundStyle(.secondary).monospacedDigit().frame(width: 44, alignment: .trailing)
+                .foregroundStyle(paper.accent).monospacedDigit().frame(width: 44, alignment: .trailing)
         }.frame(minHeight: 38)
     }
 
@@ -646,7 +657,37 @@ struct ReaderView: View {
             refreshInk()
             save()
         } else if toc.indices.contains(ch + delta) {
-            request = Destination(chapter: ch + delta, anchor: delta < 0 && !book.isAlbum ? 1 : 0, pageTurn: true)
+            let index = ch + delta
+            let anchor = delta < 0 && !book.isAlbum ? 1.0 : 0.0
+            // Commit in the same gesture transaction so a warm boundary never
+            // springs back to the origin while waiting for SwiftUI's next task.
+            if !book.isAlbum, !scroll, let ready = buffer.cached(index, metrics) {
+                display(ready, at: index, anchor: anchor, pageTurn: true)
+                save()
+                prefetch()
+            } else {
+                request = Destination(chapter: index, anchor: anchor, pageTurn: true)
+            }
+        }
+    }
+
+    private func display(_ result: RenderedChapter, at index: Int, anchor: Double, pageTurn: Bool) {
+        // The spread animates its page offsets. Keep labels, loading state,
+        // nonadjacent jumps and the initial opening out of that animation.
+        let slide = pageTurn && hasPage && !scroll && !book.isAlbum && !paper.eink && !reduceMotion
+        var swap = Transaction(animation: nil)
+        swap.disablesAnimations = !slide
+        withTransaction(swap) {
+            enteringBackwards = slide && index < ch
+            content = result.source.chapter
+            plate = result.plate
+            pages = result.pages
+            ch = index
+            ratio = anchor
+            page = result.pages.index(at: anchor)
+            loading = false
+            slow = false
+            if book.isAlbum { zoomReset = UUID() }
         }
     }
 
@@ -697,21 +738,7 @@ struct ReaderView: View {
                 try Task.checkCancellation()
                 guard request == target else { return }
                 if metrics != settings { continue }
-                // Publish the new content, anchor and page number together. Never
-                // transition through an empty view while the network is busy.
-                var swap = Transaction(animation: nil)
-                swap.disablesAnimations = true
-                withTransaction(swap) {
-                    content = result.source.chapter
-                    plate = result.plate
-                    pages = result.pages
-                    ch = index
-                    ratio = anchor
-                    page = result.pages.index(at: anchor)
-                    loading = false
-                    slow = false
-                    if book.isAlbum { zoomReset = UUID() }
-                }
+                display(result, at: index, anchor: anchor, pageTurn: target.pageTurn)
                 break
             }
             if target.pageTurn && book.isAlbum { refreshInk() }
@@ -783,7 +810,7 @@ private struct RenderedChapter: Sendable {
 
 // One window per open book. Only current and adjacent chapters remain in memory.
 // An in-flight prefetch is promoted when a page turn awaits that same task.
-@MainActor private final class ReadingWindow {
+@MainActor @Observable private final class ReadingWindow {
     private final class Slot {
         let source: Task<ChapterSource, Error>
         var metrics: Typesetting?
@@ -795,16 +822,24 @@ private struct RenderedChapter: Sendable {
             rendered?.cancel()
         }
     }
-    private var slots: [Int: Slot] = [:]
+    @ObservationIgnored private var slots: [Int: Slot] = [:]
+    private var ready: [Int: RenderedChapter] = [:]
+
+    func cached(_ index: Int, _ metrics: Typesetting) -> RenderedChapter? {
+        guard let result = ready[index], slots[index]?.metrics == metrics else { return nil }
+        return result
+    }
 
     func keep(around index: Int, radius: Int = 1) {
         for key in Array(slots.keys) where abs(index - key) > radius {
+            ready[key] = nil
             slots.removeValue(forKey: key)?.cancel()
         }
     }
 
     func clear() {
         for slot in slots.values { slot.cancel() }
+        ready.removeAll()
         slots.removeAll()
     }
 
@@ -817,7 +852,9 @@ private struct RenderedChapter: Sendable {
             slot = Slot(Task.detached(priority: priority) { try await load() })
             slots[index] = slot
         }
+        if let hit = cached(index, metrics) { return hit }
         if slot.metrics != metrics {
+            ready[index] = nil
             slot.rendered?.cancel()
             slot.generation += 1
             slot.metrics = metrics
@@ -836,8 +873,12 @@ private struct RenderedChapter: Sendable {
         }
         let generation = slot.generation
         guard let task = slot.rendered else { throw ServiceError.corrupt }
-        do { return try await task.value }
-        catch {
+        do {
+            let result = try await task.value
+            guard slots[index] === slot, generation == slot.generation else { throw CancellationError() }
+            ready[index] = result
+            return result
+        } catch {
             if slots[index] === slot && generation == slot.generation { slots[index] = nil }
             throw error
         }

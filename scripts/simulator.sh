@@ -40,6 +40,31 @@ sed -i '' 's/@State private var register = false/@State private var register = P
 sed -i '' 's/@State private var choosing = false/@State private var choosing = ProcessInfo.processInfo.environment["SCREEN"] == "selection"/' EnjoyBook/Views/LibraryView.swift
 sed -i '' 's/@State private var avatar = false/@State private var avatar = ProcessInfo.processInfo.environment["SCREEN"] == "avatar"/' EnjoyBook/Views/SettingsView.swift
 sed -i '' 's/await load(request)/await sampleChapter()/;s/try await ChapterSource.fetch(index, book: book, api: api, initial: initial)/try await Self.sampleSource(index)/' EnjoyBook/Views/ReaderView.swift
+# An animatable probe in the simulator copy checks actual interpolated values,
+# not just the final destination. The shipping executable has no recorder.
+sed -i '' '/\.offset(x: position(leaf))/a\
+                    .modifier(TurnProbe(fraction: position(leaf) / max(1, width)))' EnjoyBook/Components/PageView.swift
+cat >> EnjoyBook/Components/PageView.swift <<'SWIFT'
+
+final class TurnSamples: @unchecked Sendable {
+    static let shared = TurnSamples()
+    private let lock = NSLock()
+    private var offsets: [CGFloat] = []
+    func add(_ x: CGFloat) {
+        if x < -0.01 && x > -0.99 { lock.withLock { offsets.append(x) } }
+    }
+    func reset() { lock.withLock { offsets.removeAll() } }
+    var count: Int { lock.withLock { offsets.count } }
+}
+private struct TurnProbe: ViewModifier, Animatable {
+    var fraction: CGFloat
+    var animatableData: CGFloat {
+        get { fraction }
+        set { fraction = newValue; TurnSamples.shared.add(newValue) }
+    }
+    func body(content: Content) -> some View { content.offset(y: fraction * 0.0001) }
+}
+SWIFT
 cat >> EnjoyBook/Views/ReaderView.swift <<'SWIFT'
 
 extension ReaderView {
@@ -47,6 +72,13 @@ extension ReaderView {
         try await Task.sleep(for: .milliseconds(450))
         let content = Chapter(ch: index, heading: "第二章　出海", body: Array(repeating: "船渐渐驶出港湾。阳光照在水面，风里带着海盐的气息。", count: 30), images: nil)
         return ChapterSource(chapter: content)
+    }
+
+    private func verifyTurn() async {
+        try? await Task.sleep(for: .milliseconds(800))
+        let count = TurnSamples.shared.count
+        print("Interpolated chapter turn samples: \(count)")
+        precondition(count > 0, "Missing chapter animation")
     }
 
     private func sampleChapter() async {
@@ -63,12 +95,15 @@ extension ReaderView {
             await load(request)
             await observer.value
             precondition(ch == 1 && page == 0 && hasPage && !loading && failure == nil)
+            await verifyTurn()
             await galleryReady()
             return
         }
         let mode = ProcessInfo.processInfo.environment["SCREEN"]
         let ink = mode?.hasPrefix("readInk") == true
         theme = ink ? 4 : 0
+        if mode?.hasPrefix("readNight") == true { theme = 2 }
+        if mode?.hasPrefix("readDeep") == true { theme = 7 }
         let heading = "第一章　清晨的海岸"
         let body = (0..<15).map { i in
             i % 2 == 0 ? "天刚亮，海风从半开的窗户里吹进来。桌上摊着一封还没写完的信，信纸的边角轻轻地颤动。走下楼时，街角的面包店已经亮起了灯。" : "沿着堤岸走，远处传来轮船低低的汽笛声。一位老人把收好的渔网搭在肩头，回身对我笑了笑。"
@@ -110,17 +145,28 @@ extension ReaderView {
         let result = try! await buffer.prepare(0, metrics: metrics, priority: .userInitiated) { sample }
         pages = result.pages
         page = pages.index(at: ratio)
-        if mode == "readTurn" || mode == "readWarm" {
+        if mode == "readTurn" || mode == "readWarm" || mode == "readBack" {
             toc.append(ChapterInfo(heading: "第二章　出海", label: "第二章", offset: 1000, n: 750, toc: 1, bodyStart: nil))
             page = pages.ranges.count - 1
             precondition(pages.slice(page) === pages.slice(page))
-            if mode == "readWarm" {
+            if mode != "readTurn" {
                 let ready = try! await prepare(1, metrics, priority: .utility)
                 let cached = try! await prepare(1, metrics)
                 precondition(cached.pages === ready.pages)
             }
-            try? await Task.sleep(for: .milliseconds(250))
+            try? await Task.sleep(for: .seconds(1))
+            TurnSamples.shared.reset()
             turn(1)
+            if mode == "readTurn" { return }
+            precondition(ch == 1 && page == 0 && !loading)
+            await verifyTurn()
+            if mode == "readBack" {
+                TurnSamples.shared.reset()
+                turn(-1)
+                precondition(ch == 0 && pages === result.pages && page == pages.ranges.count - 1)
+                await verifyTurn()
+            }
+            await galleryReady()
             return
         }
         try? await Task.sleep(for: .seconds(1))
@@ -174,7 +220,14 @@ extension ReaderView {
         }
         focus = ["read", "read2", "readInk", "readInkNext", "readArt", "readInkArt"].contains(mode ?? "")
         switch mode {
-        case "readType": sheet = .settings
+        case "readNightTheme": sheet = .colors
+        case "readDeepPatterns": patterns = true; sheet = .colors
+        case "readNightLive":
+            theme = 0
+            sheet = .colors
+            try? await Task.sleep(for: .seconds(1))
+            choosePaper(2)
+        case "readType", "readDeepType": sheet = .settings
         case "readTheme", "readInkSettings": sheet = .colors
         case "readPatterns": patterns = true; sheet = .colors
         case "readJump": sheet = .jump
@@ -243,9 +296,11 @@ container=$(xcrun simctl get_app_container "$udid" app.enjoybook.ios data)
 ready="$container/Documents/ready"
 failures=0
 inkPages="readInk readInkNext readInkMenu readInkSettings readArt readInkArt"
-pages="launch read read2 readMenu readTOC readNotes readEditor readType readTheme readPatterns readJump rank avatar selection admin home library profile login register shelf recent search empty detail topics charts collection authors notes readTurn readWarm $inkPages"
+boundaryPages="readNightTheme readNightLive readDeepPatterns readDeepType readTurn readWarm readBack"
+pages="launch read read2 readMenu readTOC readNotes readEditor readType readTheme readPatterns readJump rank avatar selection admin home library profile login register shelf recent search empty detail topics charts collection authors notes $boundaryPages $inkPages"
 if [[ "${GITHUB_REF_NAME:-}" == codex/ios-eink ]]; then pages="read $inkPages"; fi
 if [[ "${GITHUB_REF_NAME:-}" == codex/ios-smooth* ]]; then pages="read readTurn readWarm readInk home library"; fi
+if [[ "${GITHUB_REF_NAME:-}" == codex/ios-boundaries* ]]; then pages="$boundaryPages"; fi
 for page in $pages; do
     rm -f "$ready"
     SIMCTL_CHILD_SCREEN="$page" xcrun simctl launch --terminate-running-process "$udid" app.enjoybook.ios

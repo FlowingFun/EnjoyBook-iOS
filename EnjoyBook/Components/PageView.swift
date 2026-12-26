@@ -221,6 +221,9 @@ final class Pages: @unchecked Sendable {
 struct PageSpread: View {
     let pages: Pages
     let page: Int
+    let previous: Pages?
+    let next: Pages?
+    let enteringBackwards: Bool
     let focus: Bool
     let paper: Paper
     let texture: Int
@@ -236,22 +239,54 @@ struct PageSpread: View {
         if paper.eink || reduceMotion || selecting { return 0 }
         return min(width, max(-width, translation))
     }
-    private func position(_ i: Int) -> CGFloat {
-        if i < page { return -width + max(0, displacement) }
-        if i > page { return 0 }
-        if page + 1 == pages.ranges.count { return 0 }
+    // Keep the same text view when a neighbor becomes the current page,
+    // including adjacent chapters whose local page numbers both equal zero.
+    private struct Leaf: Identifiable {
+        struct ID: Hashable {
+            let layout: ObjectIdentifier
+            let index: Int
+        }
+        let layout: Pages
+        let index: Int
+        let offset: Int
+        var id: ID { ID(layout: ObjectIdentifier(layout), index: index) }
+    }
+
+    private var current: Leaf { Leaf(layout: pages, index: page, offset: 0) }
+    private var neighbors: [Leaf] {
+        if paper.eink { return [current] }
+        var leaves = [current]
+        if page > 0 {
+            leaves.insert(Leaf(layout: pages, index: page - 1, offset: -1), at: 0)
+        } else if let previous, let last = previous.ranges.indices.last {
+            leaves.insert(Leaf(layout: previous, index: last, offset: -1), at: 0)
+        }
+        if page + 1 < pages.ranges.count {
+            leaves.append(Leaf(layout: pages, index: page + 1, offset: 1))
+        } else if let next, !next.ranges.isEmpty {
+            leaves.append(Leaf(layout: next, index: 0, offset: 1))
+        }
+        return leaves
+    }
+    private func position(_ leaf: Leaf) -> CGFloat {
+        if leaf.offset < 0 { return -width + max(0, displacement) }
+        if leaf.offset > 0 { return 0 }
+        if page + 1 == pages.ranges.count && next == nil { return 0 }
         return min(0, displacement)
     }
-    private var neighbors: Range<Int> {
-        if paper.eink { return page..<(page + 1) }
-        return max(0, page - 1)..<min(pages.ranges.count, page + 2)
+    private func insertion(_ leaf: Leaf) -> AnyTransition {
+        // A cold backward turn may insert the leading page for the first time.
+        if leaf.offset == 0 && enteringBackwards && !reduceMotion && !paper.eink {
+            return .asymmetric(insertion: .offset(x: -width), removal: .identity)
+        }
+        return .identity
     }
     var body: some View {
         ZStack {
-            ForEach(neighbors, id: \.self) { i in
-                PageView(viewport: pages.size, text: pages.slice(i), scroll: false, ratio: 0,
+            ForEach(neighbors) { leaf in
+                PageView(viewport: pages.size, text: leaf.layout.slice(leaf.index), scroll: false, ratio: 0,
                          position: { _ in }, selected: { text in
-                             if i == page {
+                             if leaf.offset == 0 {
                                  selecting = !text.isEmpty
                                  if selecting { selected(text) }
                              }
@@ -264,13 +299,13 @@ struct PageSpread: View {
                     .overlay(alignment: .trailing) {
                         LinearGradient(colors: [.black.opacity(0.15), .clear], startPoint: .leading, endPoint: .trailing)
                             .frame(width: 24).offset(x: 24).allowsHitTesting(false)
-                            .opacity(abs(position(i)) < width ? 1 : 0)
+                            .opacity(abs(position(leaf)) < width ? 1 : 0)
                     }
-                    .allowsHitTesting(i == page)
-                    .accessibilityHidden(i != page)
-                    .offset(x: position(i))
-                    .zIndex(-Double(i))
-                    .transition(.identity)
+                    .allowsHitTesting(leaf.offset == 0)
+                    .accessibilityHidden(leaf.offset != 0)
+                    .offset(x: position(leaf))
+                    .zIndex(-Double(leaf.offset))
+                    .transition(insertion(leaf))
             }
         }
         .frame(width: width, height: pages.size.height)
@@ -298,7 +333,7 @@ struct PageSpread: View {
                 guard abs(distance) > width * 0.22 || abs(projected) > width * 0.35 else { return }
                 turn(distance < 0 ? 1 : -1)
             })
-        .animation(paper.eink || reduceMotion ? nil : .easeOut(duration: 0.22), value: page)
+        .animation(paper.eink || reduceMotion ? nil : .easeOut(duration: 0.22), value: current.id)
         .animation(paper.eink || reduceMotion || translation != 0 ? nil : .easeOut(duration: 0.16), value: translation == 0)
         .accessibilityScrollAction { edge in
             if edge == .leading || edge == .trailing { turn(edge == .trailing ? 1 : -1) }
