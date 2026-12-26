@@ -229,39 +229,54 @@ private struct InvitationManager: View {
     }
 
     private var composer: some View {
-        VStack(spacing: 0) {
+        HStack(spacing: 10) {
             Button {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { expanded.toggle() }
             } label: {
-                HStack(spacing: 10) {
-                    Glyph("ticket", 19).foregroundStyle(Glacier.action)
-                    Text("邀请新读者").font(.headline)
-                    Spacer()
-                    Glyph("chevron-right", 16).rotationEffect(.degrees(expanded ? 90 : 0))
-                        .foregroundStyle(Glacier.action)
-                }.frame(minHeight: 52).contentShape(Rectangle())
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 7) {
+                        Glyph("ticket", 18).foregroundStyle(Glacier.action)
+                        Text("邀请新读者").font(.headline)
+                        Glyph("chevron-right", 14).rotationEffect(.degrees(expanded ? 90 : 0))
+                            .foregroundStyle(Glacier.muted)
+                    }
+                    if expanded {
+                        Text("7 天有效 · 仅可使用一次").font(.footnote).foregroundStyle(Glacier.detail)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityValue(expanded ? "已展开" : "已收起")
             if expanded {
-                Text("7 天内有效，仅可使用一次。请及时复制完整邀请码。")
-                    .font(.footnote).foregroundStyle(Glacier.detail).frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
                 Button {
                     Task { await request("invite") }
                 } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 5) {
                         if generating { ProgressView().controlSize(.small) }
-                        Text(generating ? "生成中…" : "生成邀请码")
+                        else { Image(systemName: "plus").font(.system(size: 13, weight: .semibold)) }
+                        Text(generating ? "生成中" : "生成")
                     }
-                    .font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 46)
-                    .icePill(true).contentShape(Capsule())
-                }.buttonStyle(.plain).disabled(busy || !loaded).padding(.top, 14).padding(.bottom, 12)
+                    .font(.system(size: 15, weight: .semibold))
+                    .padding(.horizontal, 15).frame(height: 36).icePill(true)
+                    .frame(minHeight: 44).fixedSize().contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(busy || !loaded)
+                    .accessibilityLabel(generating ? "正在生成邀请码" : "生成邀请码")
             }
-        }.padding(.horizontal, 16).padding(.vertical, 4)
+        }.padding(.horizontal, 16).padding(.vertical, expanded ? 12 : 6)
             .liquid(RoundedRectangle(cornerRadius: 20))
     }
 
+    private func revokeButton(_ item: InviteRecord) -> some View {
+        Button { pending = item } label: {
+            Text("撤销").frame(minWidth: 48, minHeight: 44, alignment: .trailing)
+                .foregroundStyle(Glacier.error).contentShape(Rectangle())
+        }.buttonStyle(.plain).font(.system(size: 14, weight: .semibold)).disabled(busy)
+            .accessibilityLabel("撤销邀请码 #\(item.id)")
+    }
+
     private func record(_ item: InviteRecord) -> some View {
-        let code = codes[item.id]
+        let active = item.status == "active"
+        let code = active ? codes[item.id] : nil
         return VStack(alignment: .leading, spacing: 9) {
             HStack {
                 Text("邀请码 #\(item.id)").font(.system(size: 15, weight: .semibold))
@@ -273,35 +288,35 @@ private struct InvitationManager: View {
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(item.tint.opacity(0.09), in: Capsule())
             }
-            if let code, item.status == "active" {
+            if let code {
                 Text(code).font(.system(size: 16, weight: .medium, design: .monospaced))
                     .lineLimit(1).minimumScaleFactor(0.68).textSelection(.enabled).privacySensitive()
+                Text("请及时复制，完整码仅本次可见。").font(.footnote).foregroundStyle(Glacier.detail)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.date(item.created) + " 生成")
-                Text(item.timeline)
-            }.font(.footnote.monospacedDigit()).foregroundStyle(Glacier.detail)
-            if item.status == "active" {
-                HStack(spacing: 14) {
-                    if let code {
-                        Button {
-                            UIPasteboard.general.string = code
-                            copied = item.id
-                        } label: {
-                            HStack(spacing: 5) {
-                                Glyph(copied == item.id ? "check" : "copy", 16)
-                                Text(copied == item.id ? "已复制" : "复制邀请码")
-                            }.padding(.horizontal, 15).frame(minHeight: 44).icePill(true).contentShape(Capsule())
-                        }
-                    }
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.date(item.created) + " 生成")
+                    Text(item.timeline)
+                }.font(.footnote.monospacedDigit()).foregroundStyle(Glacier.detail)
+                if active && code == nil { Spacer(minLength: 0); revokeButton(item) }
+            }
+            if let code {
+                HStack {
+                    Button {
+                        UIPasteboard.general.string = code
+                        copied = item.id
+                    } label: {
+                        HStack(spacing: 5) {
+                            Glyph(copied == item.id ? "check" : "copy", 16)
+                            Text(copied == item.id ? "已复制" : "复制邀请码")
+                        }.padding(.horizontal, 14).frame(height: 36).icePill(true)
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).font(.system(size: 14, weight: .semibold))
                     Spacer()
-                    Button { pending = item } label: {
-                        Text("撤销").frame(minWidth: 52, minHeight: 44).foregroundStyle(Glacier.error)
-                            .contentShape(Rectangle())
-                    }.disabled(busy)
-                }.buttonStyle(.plain).font(.system(size: 14, weight: .semibold))
+                    revokeButton(item)
+                }
             }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 13)
         .background(.white.opacity(0.84), in: RoundedRectangle(cornerRadius: 18))
     }
 
