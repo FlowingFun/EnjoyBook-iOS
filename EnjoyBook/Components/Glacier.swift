@@ -15,6 +15,9 @@ enum Glacier {
     static let error = Color(rgb: 0xA92934)
     static let detail = Color(rgb: 0x516679)
     static let nav = Color(rgb: 0x435267)
+    static let track = Color(rgb: 0xE3EDF5)
+    static let progress = LinearGradient(colors: [Color(rgb: 0x5288BA), Color(rgb: 0x366DA5)],
+                                         startPoint: .top, endPoint: .bottom)
     static let ice = LinearGradient(stops: [
         .init(color: Color(rgb: 0xF9FDFF), location: 0),
         .init(color: Color(rgb: 0xE6F3FF), location: 0.55),
@@ -62,7 +65,6 @@ private struct LiquidSurface<S: InsettableShape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     let shape: S
     let selected: Bool
-    let interactive: Bool
     let neutral: Bool
 
     private var edge: LinearGradient {
@@ -78,9 +80,9 @@ private struct LiquidSurface<S: InsettableShape>: ViewModifier {
             #if compiler(>=6.2)
             if #available(iOS 26, *) {
                 if selected {
-                    content.glassEffect(.regular.tint(Color(rgb: 0x7CC3FF).opacity(0.30)).interactive(interactive), in: shape)
+                    content.glassEffect(.regular.tint(Color(rgb: 0x7CC3FF).opacity(0.30)), in: shape)
                 } else {
-                    content.glassEffect(.regular.interactive(interactive), in: shape)
+                    content.glassEffect(.regular, in: shape)
                 }
             } else {
                 fallback(content)
@@ -103,24 +105,15 @@ private struct LiquidSurface<S: InsettableShape>: ViewModifier {
 }
 
 extension View {
-    func liquid<S: InsettableShape>(_ shape: S, selected: Bool = false, interactive: Bool = false, neutral: Bool = false) -> some View {
-        modifier(LiquidSurface(shape: shape, selected: selected, interactive: interactive, neutral: neutral))
+    func liquid<S: InsettableShape>(_ shape: S, selected: Bool = false, neutral: Bool = false) -> some View {
+        modifier(LiquidSurface(shape: shape, selected: selected, neutral: neutral))
     }
 
     func icePill(_ selected: Bool, radius: CGFloat = 40) -> some View {
         foregroundStyle(selected ? Glacier.action : Glacier.body)
-            .liquid(RoundedRectangle(cornerRadius: radius, style: .continuous), selected: selected, interactive: true)
+            .liquid(RoundedRectangle(cornerRadius: radius, style: .continuous), selected: selected)
     }
 
-    @ViewBuilder func glassGroup(spacing: CGFloat) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26, *) {
-            GlassEffectContainer(spacing: spacing) { self }
-        } else { self }
-        #else
-        self
-        #endif
-    }
 }
 
 struct Chip: View {
@@ -131,6 +124,7 @@ struct Chip: View {
         Button(action: action) {
             Text(text).font(.system(size: 13, weight: selected ? .semibold : .regular))
                 .padding(.horizontal, 9).frame(height: 32).icePill(selected)
+                .frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -160,7 +154,7 @@ struct SearchHeader: View {
                 if store.account == nil { Glyph("user-round", 21).frame(width: 40, height: 40).icePill(true) }
                 else { ProfileFace(size: 40) }
             }.accessibilityLabel(store.account == nil ? "登录" : "我")
-        }.glassGroup(spacing: 7).padding(.vertical, 8)
+        }.buttonStyle(.plain).padding(.vertical, 8)
             .onDisappear { editing = false }
     }
 }

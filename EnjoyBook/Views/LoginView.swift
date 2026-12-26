@@ -63,7 +63,7 @@ struct LoginView: View {
                 }.font(.system(size: 14)).frame(maxWidth: .infinity)
                 if !store.usesBundledService { Button("游客浏览") { submit(nil) }.frame(maxWidth: .infinity) }
             }
-            .padding(28).frame(maxWidth: 540)
+            .buttonStyle(.plain).padding(28).frame(maxWidth: 540)
         }
         .foregroundStyle(Glacier.title).textInputAutocapitalization(.never).autocorrectionDisabled()
         .presentationDetents([.height(store.usesBundledService ? (register ? 630 : 520) : (register ? 760 : 650)), .large])

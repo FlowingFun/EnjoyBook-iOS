@@ -13,14 +13,14 @@ SwiftUI、TextKit 和 URLSession 实现的 iPhone / iPad 客户端，支持 iOS 
 
 ```sh
 ./scripts/test.sh
-./scripts/build-ipa.sh 1.0.8 1
+./scripts/build-ipa.sh 1.0.9 1
 ```
 
 产物为 `build/EnjoyBook.ipa`，安装前需自行签名。通过应用源分发的版本自动连接内置服务，启动页至少显示 1 秒。无预设的通用构建才需要输入 HTTPS 服务根地址或带 `/enjoy-book/` 的地址。可选构建变量 `ENJOYBOOK_API_BASE_URL` 会写入安装包，公开构建请留空。切换服务器前先退出当前账号。
 
 ## GitHub Actions
 
-推送到 `codex/**` 分支可验证编译并下载 14 天内保留的构建产物。推送到 `main` 或在该分支手动运行 Build Unsigned iOS IPA 还会发布 GitHub Release。版本号默认 1.0.8，构建号默认使用 Actions 运行编号。同一版本会覆盖对应 Release 中的 IPA。发布新版本时同步更新工作流默认值和工程的 MARKETING_VERSION。
+推送到 `codex/**` 分支可验证编译并下载 14 天内保留的构建产物。推送到 `main` 或在该分支手动运行 Build Unsigned iOS IPA 还会发布 GitHub Release。版本号默认 1.0.9，构建号默认使用 Actions 运行编号。同一版本会覆盖对应 Release 中的 IPA。发布新版本时同步更新工作流默认值和工程的 MARKETING_VERSION。
 
 应用内检查更新读取服务地址下的 `ios/source.json`。本仓库只包含客户端、合成测试数据与构建配置。
 

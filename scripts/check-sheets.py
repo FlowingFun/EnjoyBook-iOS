@@ -18,3 +18,13 @@ assert re.search(r'ToolbarItem\(placement: \.topBarLeading\)\s*\{\s*Button\("保
 for removed in ("inkRefresh", "InkRefresh", "墨水屏翻页刷新", "refreshInk(", ".blendMode(.difference)"):
     assert removed not in source, removed
 print("Sheet controls, hidden drag indicators and flash-free e-ink verified")
+
+assert "shelfRecent" not in source
+assert views["SettingsView"].count("NavigationLink { RecentReadingView() }") == 2
+assert "NavigationLink { RecentReadingView() }" in views["LibraryView"]
+assert ".interactive(" not in views["Glacier"]
+assert ".id(store.tab)" not in source
+assert ".scrollIndicators(.hidden)" in views["MainTabView"]
+assert not re.search(r"shows(Vertical|Horizontal)ScrollIndicator = true", source)
+assert reader.count("Slider(") == reader.count(".tint(paper.sliderTint)")
+print("Standalone recent history, tab retention, glass buttons and reader sliders verified")

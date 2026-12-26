@@ -348,7 +348,7 @@ struct ReaderView: View {
                 }.font(.system(size: 16, weight: .medium))
                 Slider(value: $targetPercent, in: 0...100, step: 1) { editing in
                     if !editing { navigate(soughtPosition) }
-                }.accessibilityLabel("全书进度")
+                }.tint(paper.sliderTint).accessibilityLabel("全书进度")
                 if !book.isAlbum {
                     HStack {
                         Button("上一章") { navigate(Destination(chapter: ch - 1)) }.disabled(ch == 0)
@@ -408,7 +408,7 @@ struct ReaderView: View {
     private func slider(_ name: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, _ step: Double) -> some View {
         HStack {
             Text(name).frame(width: 42, alignment: .leading)
-            Slider(value: value, in: range, step: step).accessibilityLabel(name)
+            Slider(value: value, in: range, step: step).tint(paper.sliderTint).accessibilityLabel(name)
             Text(value.wrappedValue.formatted(.number.precision(.fractionLength(0...2))))
                 .foregroundStyle(paper.accent).monospacedDigit().frame(width: 44, alignment: .trailing)
         }.frame(minHeight: 38)
@@ -462,7 +462,7 @@ struct ReaderView: View {
                 HStack {
                     Glyph("sun-dim")
                     Slider(value: Binding(get: { 1 - shade }, set: { shade = 1 - $0 }), in: 0.35...1, step: 0.01)
-                        .accessibilityLabel("阅读界面亮度")
+                        .tint(paper.sliderTint).accessibilityLabel("阅读界面亮度")
                     Glyph("sun")
                     Text((1 - shade).formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
                 }

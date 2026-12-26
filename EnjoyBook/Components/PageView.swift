@@ -24,6 +24,18 @@ struct Paper: Equatable, Sendable {
     var night: Bool { index == 2 || index == 7 }
     var ink: UIColor { UIColor(Color(rgb: Self.colors[index].ink)) }
     var accent: Color { Color(rgb: Self.colors[index].controls) }
+    // Slider fills follow the paper. Text keeps the stronger foreground contrast.
+    var sliderTint: Color {
+        switch index {
+        case 1: Color(rgb: 0x8B703F)
+        case 2: Color(rgb: 0xA9B9CA)
+        case 3: Color(rgb: 0x467961)
+        case 4: Color(rgb: 0x50564E)
+        case 6: Color(rgb: 0x9C6265)
+        case 7: Color(rgb: 0x89B6D8)
+        default: Color(rgb: 0x3F78AD)
+        }
+    }
     var background: Color { Color(rgb: Self.colors[index].paper) }
 }
 

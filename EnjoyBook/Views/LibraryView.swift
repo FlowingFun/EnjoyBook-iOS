@@ -139,25 +139,57 @@ struct CatalogMenu: View {
     }
 }
 
+struct RecentReadingView: View {
+    @Environment(AccountStore.self) private var store
+
+    var body: some View {
+        let books = store.recent
+        Group {
+            if books.isEmpty {
+                ContentUnavailableView {
+                    Label("暂无阅读记录", image: "eb-history")
+                } description: {
+                    Text("打开图书后，可以在这里接着读。").foregroundStyle(Glacier.detail)
+                } actions: {
+                    Button { store.select(1) } label: {
+                        Text("逛逛书库").padding(12).icePill(true)
+                    }.buttonStyle(.plain)
+                }
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(books) { book in
+                            BookRow(book: book, progress: store.browsing.pos[book.i]?.pct ?? 0, resume: true)
+                            if book.i != books.last?.i { Divider() }
+                        }
+                    }.padding(.horizontal, 18).frame(maxWidth: 760)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Glacier.background.ignoresSafeArea())
+        .navigationTitle("最近阅读").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 struct ShelfView: View {
     @Environment(AccountStore.self) private var store
     @State private var choosing = false
     @State private var selected: Set<String> = []
     var body: some View {
-        let books = store.shelfRecent ? store.recent : store.browsing.shelf.compactMap { store.book($0) }
+        let books = store.browsing.shelf.compactMap { store.book($0) }
         VStack(spacing: 0) {
             HStack {
-                Menu {
-                    Button("我的书架") { store.shelfRecent = false }
-                    Button("最近阅读") { store.shelfRecent = true }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(store.shelfRecent ? "最近阅读" : "我的书架").font(.system(size: 20, weight: .bold))
-                        Glyph("chevron-down", 14)
-                    }.foregroundStyle(Glacier.ink)
-                }.disabled(choosing)
+                Text("我的书架").font(.system(size: 20, weight: .bold))
                 Spacer()
-                if !store.shelfRecent && !books.isEmpty {
+                if !choosing {
+                    NavigationLink { RecentReadingView() } label: {
+                        HStack(spacing: 4) { Glyph("history", 16); Text("最近阅读") }
+                            .font(.system(size: 14, weight: .medium)).foregroundStyle(Glacier.detail)
+                            .padding(.horizontal, 6).frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                }
+                if !books.isEmpty {
                     Button {
                         selected.removeAll()
                         choosing.toggle()
@@ -166,13 +198,12 @@ struct ShelfView: View {
                             .font(.system(size: 14, weight: .semibold)).foregroundStyle(Glacier.body)
                     }
                 }
-            }.frame(minHeight: 44).padding(.vertical, 8)
+            }.buttonStyle(.plain).frame(minHeight: 44).padding(.vertical, 8)
             ScrollView {
                 shelfContent(books)
                     .padding(.top, 4)
                     .padding(.bottom, 20)
             }
-            .id(store.shelfRecent)
             if choosing {
                 Button {
                     store.change { $0.shelf.removeAll { selected.contains($0) } }
@@ -194,7 +225,7 @@ struct ShelfView: View {
     @ViewBuilder private func shelfContent(_ books: [Book]) -> some View {
         if books.isEmpty {
             ContentUnavailableView {
-                Label(store.shelfRecent ? "暂无阅读记录" : "书架还是空的", image: "eb-book-open")
+                Label("书架还是空的", image: "eb-book-open")
             } actions: { Button("逛逛书库") { store.select(1) }.padding(12).icePill(true) }
         } else if choosing {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 20)], spacing: 20) {

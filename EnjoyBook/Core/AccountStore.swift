@@ -18,7 +18,6 @@ final class AccountStore {
     var query = ""
     var libraryQuery = ""
     private(set) var navigationSession = UUID()
-    var shelfRecent = false
 
     func select(_ index: Int) {
         if index >= 2 && account == nil { login = true; return }
@@ -142,7 +141,6 @@ final class AccountStore {
         navigationSession = UUID()
         query = ""
         libraryQuery = ""
-        shelfRecent = false
     }
 
     private func reset() {

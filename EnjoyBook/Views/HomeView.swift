@@ -21,7 +21,7 @@ struct HomeView: View {
                         NavigationLink { CollectionList(kind: "chart") } label: { shortcut("榜单") }
                         NavigationLink { CollectionList(kind: "topic") } label: { shortcut("书单") }
                         NavigationLink { AuthorsView() } label: { shortcut("作者") }
-                    }.buttonStyle(.plain).glassGroup(spacing: 4)
+                    }.buttonStyle(.plain)
                     if !topics.isEmpty {
                         NavigationLink { CollectionList(kind: "topic") } label: { heading("精选书单", "全部 \(topics.count) 辑") }
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -37,7 +37,7 @@ struct HomeView: View {
                         ForEach(charts.indices, id: \.self) { index in
                             Chip(text: charts[index].1, selected: chart == charts[index].0) { chart = charts[index].0 }
                         }
-                    }.glassGroup(spacing: 4)
+                    }
                     BookGrid(books: featured, compact: true)
                     ForEach(["中国文学","外国文学","人文社科"], id: \.self) { item in
                         let books = store.catalog.byCategory[item] ?? []
@@ -48,7 +48,7 @@ struct HomeView: View {
                     }
                     Text("最近上架").font(.system(size: 19, weight: .bold))
                     BookGrid(books: Array(store.catalog.latest.prefix(12)))
-                }.padding(.bottom, 20)
+                }.buttonStyle(.plain).padding(.bottom, 20)
             } else { SearchResults() }
         }.scrollDismissesKeyboard(.immediately).refreshable { await store.connect() }
             .safeAreaInset(edge: .top, spacing: 6) {
@@ -60,6 +60,7 @@ struct HomeView: View {
     private func shortcut(_ name: String) -> some View {
         HStack(spacing: 3) { Text(name); Glyph("chevron-right", 11).foregroundStyle(Glacier.muted) }
             .font(.system(size: 13)).frame(maxWidth: .infinity).frame(height: 32).icePill(false)
+            .frame(minHeight: 44).contentShape(Rectangle())
     }
     private func heading(_ name: String, _ link: String) -> some View {
         HStack(spacing: 3) {
@@ -129,7 +130,7 @@ private struct TopicCard: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.padding(14).frame(width: expanded ? nil : 286).frame(minHeight: 112)
         .background(.white.opacity(0.5), in: RoundedRectangle(cornerRadius: 18))
-        .liquid(RoundedRectangle(cornerRadius: 18), interactive: true)
+        .liquid(RoundedRectangle(cornerRadius: 18))
     }
 }
 
@@ -158,31 +159,39 @@ struct BookRow: View {
     var order: Int?
     var note: String?
     var progress: Int?
+    var resume = false
+    @Environment(AccountStore.self) private var store
     var body: some View {
-        NavigationLink {
-            BookDetail(book: book)
-        } label: {
-            HStack(alignment: .top, spacing: 11) {
-                if let order {
-                    Text("\(order)").font(.system(size: 19, weight: .bold, design: .serif)).italic()
-                        .foregroundStyle(order <= 3 ? Glacier.action : Glacier.muted).padding(.top, 18)
-                }
-                CoverImage(book: book).frame(width: 62)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(book.t).font(.system(size: 16, weight: .semibold)).lineLimit(2).foregroundStyle(Glacier.title)
-                    Text([book.a, book.sub].compactMap { $0 }.joined(separator: "　·　")).font(.caption).lineLimit(1)
-                    if let progress {
-                        Text("已读 \(progress)%").font(.caption.monospacedDigit()).foregroundStyle(Glacier.action)
-                    } else {
-                        if let summary = note ?? book.summary {
-                            Text(summary).font(.system(size: 13)).lineSpacing(3).lineLimit(2)
-                        }
-                        Tags(book: book)
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                Glyph("chevron-right", 14)
-            }.foregroundStyle(Glacier.detail).padding(.vertical, 15)
+        Group {
+            if resume {
+                Button { store.open(book) } label: { row }
+                    .accessibilityHint("继续阅读")
+            } else {
+                NavigationLink { BookDetail(book: book) } label: { row }
+            }
         }.buttonStyle(.plain)
+    }
+    private var row: some View {
+        HStack(alignment: .top, spacing: 11) {
+            if let order {
+                Text("\(order)").font(.system(size: 19, weight: .bold, design: .serif)).italic()
+                    .foregroundStyle(order <= 3 ? Glacier.action : Glacier.muted).padding(.top, 18)
+            }
+            CoverImage(book: book).frame(width: 62)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(book.t).font(.system(size: 16, weight: .semibold)).lineLimit(2).foregroundStyle(Glacier.title)
+                Text([book.a, book.sub].compactMap { $0 }.joined(separator: "　·　")).font(.caption).lineLimit(1)
+                if let progress {
+                    Text("已读 \(progress)%").font(.caption.monospacedDigit()).foregroundStyle(Glacier.action)
+                } else {
+                    if let summary = note ?? book.summary {
+                        Text(summary).font(.system(size: 13)).lineSpacing(3).lineLimit(2)
+                    }
+                    Tags(book: book)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Glyph("chevron-right", 14)
+        }.foregroundStyle(Glacier.detail).padding(.vertical, 15).contentShape(Rectangle())
     }
 }
 

@@ -48,7 +48,6 @@ extension AccountStore {
         if page == "login" || page == "register" { login = true }
         if page == "search" { query = "第1册" }
         if page == "empty" { tab = 1; libraryQuery = "没有结果" }
-        if page == "recent" || page == "recentFilled" { tab = 2; shelfRecent = true }
         if page.hasPrefix("read") {
             client = try? APIClient("https://example.org")
             reading = Reading(book: books[0], mark: nil)
@@ -340,7 +339,7 @@ import UIKit
             let page = ProcessInfo.processInfo.environment["SCREEN"] ?? "home"
             if page == "launch" {
                 LaunchView().ignoresSafeArea().task { await galleryReady() }
-            } else if ["detail","topics","charts","collection","authors","notes","rank","notesFilled","rankFilled"].contains(page) {
+            } else if ["detail","topics","charts","collection","authors","notes","rank","notesFilled","rankFilled","recent","recentFilled"].contains(page) {
                 NavigationStack {
                     if let book = store.catalog.books.first {
                         switch page {
@@ -350,6 +349,7 @@ import UIKit
                         case "collection": CollectionPage(list: store.catalog.collections![0])
                         case "authors": AuthorsView()
                         case "rank", "rankFilled": ReadingRankView()
+                        case "recent", "recentFilled": RecentReadingView()
                         default: NotesView()
                         }
                     }

@@ -28,14 +28,14 @@ struct SettingsView: View {
                         Spacer()
                     }.padding(.vertical, 9)
                     HStack {
-                        Button { store.shelfRecent = true; store.select(2) } label: { metric("阅读分钟", store.browsing.time / 60) }
-                        Button { store.shelfRecent = false; store.select(2) } label: { metric("书架藏书", store.browsing.shelf.count) }
+                        NavigationLink { RecentReadingView() } label: { metric("阅读分钟", store.browsing.time / 60) }
+                        Button { store.select(2) } label: { metric("书架藏书", store.browsing.shelf.count) }
                         NavigationLink { NotesView() } label: { metric("笔记与书签", store.browsing.notes.count) }
                     }.padding(.vertical, 18).liquid(RoundedRectangle(cornerRadius: 18))
                     WeekChart()
                     VStack(spacing: 0) {
                         NavigationLink { ReadingRankView() } label: { row("trophy", "我的阅读榜单") }
-                        Button { store.shelfRecent = true; store.select(2) } label: { row("history", "最近阅读") }
+                        NavigationLink { RecentReadingView() } label: { row("history", "最近阅读") }
                         NavigationLink { NotesView() } label: { row("notebook-pen", "读书笔记") }
                         updates
                         if user.role == "admin" { invitations }
@@ -159,9 +159,9 @@ private struct WeekChart: View {
                     let value = seconds[day]
                     VStack(spacing: 8) {
                         Text(value > 0 ? String(max(1, value / 60)) : "—")
-                        Capsule().fill(Color(rgb: 0xEDF3FA)).frame(width: 16, height: 68)
+                        Capsule().fill(Glacier.track).frame(width: 16, height: 68)
                             .overlay(alignment: .bottom) {
-                                Capsule().fill(Glacier.action).frame(width: 16, height: 68 * CGFloat(value) / CGFloat(peak))
+                                Capsule().fill(Glacier.progress).frame(width: 16, height: value > 0 ? max(4, 68 * CGFloat(value) / CGFloat(peak)) : 0)
                             }
                         Text(labels[day])
                     }.font(.system(size: 12)).foregroundStyle(Glacier.detail).frame(maxWidth: .infinity)
@@ -243,7 +243,7 @@ private struct AvatarPanel: View {
                                 Text("上传照片")
                             }.padding(10).icePill(true)
                             Button { set("") } label: { Text("恢复默认").padding(10).icePill(false) }
-                        }.font(.subheadline)
+                        }.buttonStyle(.plain).font(.subheadline)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
                     .background(Glacier.ice.opacity(0.58), in: RoundedRectangle(cornerRadius: 16))
