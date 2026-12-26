@@ -70,7 +70,9 @@ struct LoginView: View {
         .foregroundStyle(Glacier.title).textInputAutocapitalization(.never).autocorrectionDisabled()
         .presentationDetents([.height(store.usesBundledService ? (register ? 630 : 520) : (register ? 760 : 650)), .large])
         .presentationCornerRadius(26).presentationDragIndicator(.hidden)
-        .presentationBackground { Glacier.background.opacity(0.95).background(.thinMaterial) }
+        .presentationBackground {
+            Color.clear.liquid(RoundedRectangle(cornerRadius: 26, style: .continuous)).ignoresSafeArea()
+        }
         .disabled(store.busy).overlay { if store.busy { ProgressView() } }
         .onAppear { server = store.address; store.message = nil }
     }
@@ -82,8 +84,8 @@ struct LoginView: View {
                 Glyph(icon).foregroundStyle(Color(rgb: 0x7189A3))
                 content()
             }.font(.system(size: 16)).padding(.horizontal, 16).frame(height: 50)
-            .background(.white.opacity(0.62), in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(rgb: 0xC5DDF7)))
+            .background(Glacier.ice.opacity(0.36), in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.78)))
         }
     }
 

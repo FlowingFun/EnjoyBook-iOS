@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="$PWD/build/simulator"
+rm -rf "$out"
 mkdir -p "$out/screens"
 cp -R EnjoyBook EnjoyBook.xcodeproj "$out/"
 cd "$out"
@@ -24,7 +25,45 @@ extension AccountStore {
             state.shelf = ["1","2","3"]
             tab = page == "profile" ? 3 : 2
         }
-        if page == "login" { login = true }
+        if page == "login" || page == "register" { login = true }
+        if page == "search" { query = "第1册" }
+        if page == "empty" { tab = 1; query = "没有结果" }
+        if page == "recent" { tab = 2; shelfRecent = true }
+        if page.hasPrefix("read") {
+            client = try? APIClient("https://example.org")
+            reading = Reading(book: books[0], mark: nil)
+        }
+    }
+}
+SWIFT
+sed -i '' 's/@State private var register = false/@State private var register = ProcessInfo.processInfo.environment["SCREEN"] == "register"/' EnjoyBook/Views/LoginView.swift
+sed -i '' 's/private var readingRank/var readingRank/' EnjoyBook/Views/SettingsView.swift
+sed -i '' 's/await load(request)/await sampleChapter()/' EnjoyBook/Views/ReaderView.swift
+cat >> EnjoyBook/Views/ReaderView.swift <<'SWIFT'
+
+extension ReaderView {
+    private func sampleChapter() async {
+        let mode = ProcessInfo.processInfo.environment["SCREEN"]
+        let heading = "第一章　清晨的海岸"
+        let body = (0..<15).map { i in
+            i % 2 == 0 ? "天刚亮，海风从半开的窗户里吹进来。桌上摊着一封还没写完的信，信纸的边角轻轻地颤动。走下楼时，街角的面包店已经亮起了灯。" : "沿着堤岸走，远处传来轮船低低的汽笛声。一位老人把收好的渔网搭在肩头，回身对我笑了笑。"
+        }
+        toc = [ChapterInfo(heading: heading, label: heading, offset: 0, n: 1000, toc: 1, bodyStart: nil)]
+        content = Chapter(ch: 0, heading: heading, body: body, images: nil)
+        ratio = mode == "read2" ? 0.54 : 0
+        loading = false
+        layout()
+        try? await Task.sleep(for: .milliseconds(600))
+        focus = mode == "read" || mode == "read2"
+        switch mode {
+        case "readType": sheet = .settings
+        case "readTheme": sheet = .colors
+        case "readJump": sheet = .jump
+        case "readTOC": sheet = .contents
+        case "readNotes": sheet = .notes
+        case "readEditor": sheet = .note
+        default: break
+        }
     }
 }
 SWIFT
@@ -39,6 +78,21 @@ import UIKit
             let page = ProcessInfo.processInfo.environment["SCREEN"] ?? "home"
             if page == "launch" {
                 LaunchView().ignoresSafeArea()
+            } else if ["detail","topics","charts","collection","authors","notes","rank"].contains(page) {
+                NavigationStack {
+                    if let book = store.catalog.books.first {
+                        switch page {
+                        case "detail": BookDetail(book: book)
+                        case "topics": CollectionList(kind: "topic")
+                        case "charts": CollectionList(kind: "chart")
+                        case "collection": CollectionPage(list: store.catalog.collections![0])
+                        case "authors": AuthorsView()
+                        case "rank": SettingsView().readingRank
+                        default: NotesView()
+                        }
+                    }
+                }.environment(store).tint(Glacier.action).preferredColorScheme(.light)
+                    .task { store.preview(page) }
             } else {
                 MainTabView().environment(store).tint(Glacier.action).preferredColorScheme(.light)
                     .task { store.preview(page) }
@@ -48,14 +102,18 @@ import UIKit
 }
 SWIFT
 cat launch.swift >> EnjoyBook/EnjoyBookApp.swift
-udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"];print(next(i["udid"] for k in sorted(d,reverse=True) if "iOS" in k for i in d[k] if i["name"].startswith("iPhone")))')
-xcrun simctl boot "$udid"
+udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"];print(next(i["udid"] for k in sorted(d,reverse=True) if "iOS" in k for i in d[k] if i["name"].startswith("iPhone") and "Pro Max" not in i["name"]))')
 xcodebuild -quiet -project EnjoyBook.xcodeproj -scheme EnjoyBook -configuration Debug -destination "platform=iOS Simulator,id=$udid" -derivedDataPath DerivedData ENJOYBOOK_API_BASE_URL=https://example.org/enjoy-book build
+xcrun simctl boot "$udid"
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" DerivedData/Build/Products/Debug-iphonesimulator/EnjoyBook.app
-for page in home login library shelf profile launch; do
+for page in read read2 readMenu home library login shelf profile launch register detail search empty recent topics charts collection authors notes rank readType readTheme readJump readTOC readNotes readEditor; do
     SIMCTL_CHILD_SCREEN="$page" xcrun simctl launch --terminate-running-process "$udid" app.enjoybook.ios
-    sleep 6
+    sleep 4
     xcrun simctl io "$udid" screenshot "screens/$page.png"
+    # Keep a small preview available in the build log if the artifact host is blocked.
+    sips -Z 852 -s format jpeg -s formatOptions 85 "screens/$page.png" --out preview.jpg >/dev/null
+    base64 -i preview.jpg -b 3000 | sed "s/^/gallery-$page /"
+    echo
     xcrun simctl terminate "$udid" app.enjoybook.ios
 done

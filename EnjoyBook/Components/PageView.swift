@@ -3,7 +3,9 @@ import UIKit
 
 struct Paper: Equatable {
     var size: Double
-    var spacing: Double
+    var lineHeight: Double
+    var bold: Bool
+    var indent: Bool
     var theme: Int
     var serif: Bool
     var scrolling: Bool
@@ -36,32 +38,61 @@ struct Pages {
 
     init(_ chapter: Chapter, images: [Int: UIImage], paper: Paper, size: CGSize) {
         self.size = size
-        let font = (paper.serif ? UIFont(name: "Songti SC", size: paper.size) : nil) ?? UIFont.systemFont(ofSize: paper.size)
+        let font = (paper.serif ? UIFont(name: "SongtiSC-Regular", size: paper.size) : nil)
+            ?? UIFont.systemFont(ofSize: paper.size, weight: paper.bold ? .semibold : .regular)
         let style = NSMutableParagraphStyle()
-        style.lineSpacing = paper.spacing
-        style.paragraphSpacing = paper.spacing
+        let height = paper.size * paper.lineHeight
+        style.minimumLineHeight = height
+        style.maximumLineHeight = height
+        style.paragraphSpacing = paper.size * 0.7
         style.alignment = .justified
-        style.firstLineHeadIndent = paper.size * 2
-        let storage = NSTextStorage(string: chapter.heading + "\n\n", attributes: [
-            .font: UIFont.boldSystemFont(ofSize: paper.size + 4), .foregroundColor: paper.ink
-        ])
+        style.firstLineHeadIndent = paper.indent ? paper.size * 2 : 0
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font, .paragraphStyle: style, .foregroundColor: paper.ink,
+            .kern: paper.size * 0.02, .baselineOffset: max(0, (height - font.lineHeight) / 2),
+            .strokeWidth: paper.serif && paper.bold ? -3.0 : -0.65
+        ]
+        let title = NSMutableParagraphStyle()
+        let titleSize = paper.size * 1.32
+        let space = size.height < 330 ? titleSize * 0.25 : titleSize * 1.5
+        title.minimumLineHeight = titleSize * 1.5
+        title.paragraphSpacing = space
+        let storage = NSTextStorage()
+        if !chapter.heading.isEmpty {
+            let spacer = NSMutableParagraphStyle()
+            spacer.minimumLineHeight = space
+            spacer.maximumLineHeight = space
+            storage.append(NSAttributedString(string: "\n", attributes: [.font: UIFont.systemFont(ofSize: 1), .paragraphStyle: spacer]))
+            storage.append(NSAttributedString(string: chapter.heading + "\n", attributes: [
+                .font: UIFont.systemFont(ofSize: titleSize, weight: .semibold), .foregroundColor: paper.ink,
+                .paragraphStyle: title, .kern: titleSize * 0.02, .baselineOffset: titleSize * 0.14
+            ]))
+        }
         let header = storage.length
         var separators: [Int] = []
         for (line, paragraph) in chapter.body.enumerated() {
-            if line > 0 {
+            let image = images[line]
+            guard image != nil || !paragraph.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            if storage.length > header {
                 separators.append(storage.length)
-                storage.append(NSAttributedString(string: "\n", attributes: [.font: font, .paragraphStyle: style]))
+                let last = storage.attributes(at: storage.length - 1, effectiveRange: nil)
+                storage.append(NSAttributedString(string: "\n", attributes: [
+                    .font: font, .paragraphStyle: last[.paragraphStyle] ?? style
+                ]))
             }
-            if let image = images[line] {
+            if let image {
                 let attachment = NSTextAttachment()
                 attachment.image = image
                 let scale = min(size.width / image.size.width, size.height * 0.82 / image.size.height)
                 attachment.bounds = CGRect(x: 0, y: 0, width: image.size.width * scale, height: image.size.height * scale)
-                storage.append(NSAttributedString(attachment: attachment))
+                let imageStyle = NSMutableParagraphStyle()
+                imageStyle.alignment = .center
+                imageStyle.paragraphSpacing = style.paragraphSpacing
+                let fragment = NSMutableAttributedString(attachment: attachment)
+                fragment.addAttribute(.paragraphStyle, value: imageStyle, range: NSRange(location: 0, length: 1))
+                storage.append(fragment)
             } else {
-                storage.append(NSAttributedString(string: paragraph, attributes: [
-                    .font: font, .paragraphStyle: style, .foregroundColor: paper.ink
-                ]))
+                storage.append(NSAttributedString(string: paragraph, attributes: attributes))
             }
         }
         text = NSAttributedString(attributedString: storage)
@@ -105,6 +136,7 @@ struct Pages {
 }
 
 struct PageView: UIViewRepresentable {
+    let viewport: CGSize
     let text: NSAttributedString
     let scroll: Bool
     let ratio: Double
@@ -131,6 +163,12 @@ struct PageView: UIViewRepresentable {
         view.addGestureRecognizer(tap)
         return view
     }
+    // Non-scrolling UITextView otherwise proposes its unwrapped intrinsic width.
+    // Use the exact text container dimensions on every page, including short final pages.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        viewport
+    }
+
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.parent = self
         guard view.attributedText != text || view.isScrollEnabled != scroll else { return }
@@ -155,7 +193,7 @@ struct PageView: UIViewRepresentable {
         @objc func tap(_ gesture: UITapGestureRecognizer) {
             guard let view = gesture.view as? UITextView, view.selectedRange.length == 0 else { return }
             let x = gesture.location(in: view).x / max(1, view.bounds.width)
-            parent.turn(x < 0.25 ? -1 : x > 0.75 ? 1 : 0)
+            parent.turn(x < 0.28 ? -1 : x > 0.65 ? 1 : 0)
         }
         func textViewDidChangeSelection(_ textView: UITextView) {
             guard let range = textView.selectedTextRange, !range.isEmpty else { return }
@@ -180,19 +218,21 @@ struct PlateView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(turn: turn) }
     @MainActor final class Coordinator: NSObject, UIScrollViewDelegate {
         let page = UIImageView()
-        let turn: (Int) -> Void
+        var turn: (Int) -> Void
         init(turn: @escaping (Int) -> Void) { self.turn = turn }
 
         @objc func swipe(_ gesture: UISwipeGestureRecognizer) {
             guard let view = gesture.view as? UIScrollView, view.zoomScale == 1, !view.isZooming else { return }
             turn(gesture.direction == .left ? 1 : -1)
         }
+        @objc func toggle() { turn(0) }
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { page }
     }
     func makeUIView(context: Context) -> UIScrollView {
         let view = UIScrollView()
         view.delegate = context.coordinator
         view.maximumZoomScale = 5
+        view.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.toggle)))
         for direction: UISwipeGestureRecognizer.Direction in [.left, .right] {
             let gesture = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.swipe))
             gesture.direction = direction
@@ -204,6 +244,7 @@ struct PlateView: UIViewRepresentable {
         return view
     }
     func updateUIView(_ view: UIScrollView, context: Context) {
+        context.coordinator.turn = turn
         let page = context.coordinator.page
         if page.image !== image || page.bounds.size != size {
             view.zoomScale = 1

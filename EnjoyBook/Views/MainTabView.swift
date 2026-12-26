@@ -47,27 +47,49 @@ struct MainTabView: View {
         }
     }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var dragX: CGFloat?
+
     private var dock: some View {
-        HStack(spacing: 0) {
-            ForEach(items.indices, id: \.self) { i in
-                let active = store.tab == i
-                Button { store.select(i) } label: {
-                    VStack(spacing: 2) {
-                        Glyph(items[i].0 + (active ? "-selected" : ""), 22)
-                        Text(items[i].1).font(.system(size: 11, weight: active ? .medium : .regular))
+        GeometryReader { proxy in
+            let width = proxy.size.width / CGFloat(items.count)
+            let x = min(max(dragX ?? (CGFloat(store.tab) + 0.5) * width, width / 2), proxy.size.width - width / 2)
+            let preview = Int(x / max(1, width))
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Glacier.ice.opacity(dragX == nil ? 0.65 : 0.38))
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.8), lineWidth: 1))
+                    .frame(width: width, height: 54)
+                    .scaleEffect(dragX == nil || reduceMotion ? 1 : 1.09)
+                    .offset(x: x - width / 2)
+                    .animation(reduceMotion ? nil : .spring(duration: dragX == nil ? 0.36 : 0.15, bounce: 0.18), value: x)
+                HStack(spacing: 0) {
+                    ForEach(items.indices, id: \.self) { i in
+                        let active = preview == i
+                        Button { store.select(i) } label: {
+                            VStack(spacing: 2) {
+                                Glyph(items[i].0 + (active ? "-selected" : ""), 22)
+                                Text(items[i].1).font(.system(size: 11, weight: active ? .medium : .regular))
+                            }
+                            .foregroundStyle(active ? Glacier.action : Glacier.nav)
+                            .frame(width: width, height: 54)
+                            .contentShape(Capsule())
+                        }.buttonStyle(.plain).accessibilityAddTraits(store.tab == i ? .isSelected : [])
                     }
-                    .foregroundStyle(active ? Glacier.action : Glacier.nav)
-                    .frame(maxWidth: .infinity).frame(height: 54)
-                    .background { if active { Capsule().fill(Glacier.ice).overlay(Capsule().strokeBorder(.white.opacity(0.86))) } }
-                    .contentShape(Capsule())
-                }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+                }
             }
+            .simultaneousGesture(DragGesture(minimumDistance: 8)
+                .updating($dragX) { value, state, _ in
+                    if abs(value.translation.width) > abs(value.translation.height) { state = value.location.x }
+                }
+                .onEnded { value in
+                    guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                    store.select(min(items.count - 1, max(0, Int(value.location.x / max(1, width)))))
+                })
         }
-        .padding(4).frame(maxWidth: 480)
-        .background(.thinMaterial, in: Capsule())
-        .background(Glacier.ice.opacity(0.72), in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.9)))
-        .shadow(color: Color(rgb: 0x28527B).opacity(0.13), radius: 10, y: 5)
+        .frame(height: 54).padding(4).frame(maxWidth: 480)
+        .liquid(Capsule(), interactive: true)
+        .sensoryFeedback(.selection, trigger: store.tab)
         .padding(.horizontal, 16).padding(.bottom, 6)
     }
 }

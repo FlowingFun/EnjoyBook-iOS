@@ -10,52 +10,51 @@ struct HomeView: View {
         return entries.prefix(4).compactMap { store.book($0.i) }
     }
     var body: some View {
-        VStack(spacing: 6) {
-            SearchHeader()
-            ScrollView {
-                if store.query.isEmpty {
-                    VStack(alignment: .leading, spacing: 17) {
-                        if let book = store.recent.first ?? store.catalog.books.first {
-                            Recommendation(book: book)
-                        }
-                        HStack(spacing: 8) {
-                            Button { store.select(1) } label: { shortcut("分类") }
-                            NavigationLink { CollectionList(kind: "chart") } label: { shortcut("榜单") }
-                            NavigationLink { CollectionList(kind: "topic") } label: { shortcut("书单") }
-                            NavigationLink { AuthorsView() } label: { shortcut("作者") }
-                        }.buttonStyle(.plain)
-                        if !topics.isEmpty {
-                            NavigationLink { CollectionList(kind: "topic") } label: { heading("精选书单", "全部 \(topics.count) 辑") }
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 12) {
-                                    ForEach(topics) { topic in
-                                        NavigationLink { CollectionPage(list: topic) } label: { TopicCard(list: topic) }
-                                    }
+        ScrollView {
+            if store.query.isEmpty {
+                VStack(alignment: .leading, spacing: 17) {
+                    if let book = store.recent.first ?? store.catalog.books.first {
+                        Recommendation(book: book)
+                    }
+                    HStack(spacing: 8) {
+                        Button { store.select(1) } label: { shortcut("分类") }
+                        NavigationLink { CollectionList(kind: "chart") } label: { shortcut("榜单") }
+                        NavigationLink { CollectionList(kind: "topic") } label: { shortcut("书单") }
+                        NavigationLink { AuthorsView() } label: { shortcut("作者") }
+                    }.buttonStyle(.plain).glassGroup(spacing: 4)
+                    if !topics.isEmpty {
+                        NavigationLink { CollectionList(kind: "topic") } label: { heading("精选书单", "全部 \(topics.count) 辑") }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 12) {
+                                ForEach(topics) { topic in
+                                    NavigationLink { CollectionPage(list: topic) } label: { TopicCard(list: topic) }
                                 }
-                            }.scrollClipDisabled()
-                        }
-                        NavigationLink { CollectionList(kind: "chart") } label: { heading("榜单精选", "全部榜单") }
-                        HStack {
-                            ForEach(charts.indices, id: \.self) { index in
-                                Chip(text: charts[index].1, selected: chart == charts[index].0) { chart = charts[index].0 }
                             }
+                        }.scrollClipDisabled()
+                    }
+                    NavigationLink { CollectionList(kind: "chart") } label: { heading("榜单精选", "全部榜单") }
+                    HStack {
+                        ForEach(charts.indices, id: \.self) { index in
+                            Chip(text: charts[index].1, selected: chart == charts[index].0) { chart = charts[index].0 }
                         }
-                        BookGrid(books: featured, compact: true)
-                        ForEach(["中国文学","外国文学","人文社科"], id: \.self) { item in
-                            let books = store.catalog.books.filter { $0.cat == item }
-                            NavigationLink {
-                                ScrollView { BookGrid(books: books).padding() }.navigationTitle(item)
-                            } label: { heading(item, "查看全部") }
-                            BookGrid(books: Array(books.prefix(4)), compact: true)
-                        }
-                        Text("最近上架").font(.system(size: 19, weight: .bold))
-                        BookGrid(books: Array(store.catalog.books.sorted { ($0.added ?? 0) > ($1.added ?? 0) }.prefix(12)))
-                    }.padding(.bottom, 20)
-                } else if store.searchResults.isEmpty {
-                    ContentUnavailableView { Label("没有匹配的图书", image: "eb-search") }
-                } else { BookGrid(books: store.searchResults, showCategory: true) }
-            }.scrollDismissesKeyboard(.immediately).refreshable { await store.connect() }
-        }.padding(.horizontal, 18)
+                    }
+                    BookGrid(books: featured, compact: true)
+                    ForEach(["中国文学","外国文学","人文社科"], id: \.self) { item in
+                        let books = store.catalog.books.filter { $0.cat == item }
+                        NavigationLink {
+                            ScrollView { BookGrid(books: books).padding() }.navigationTitle(item)
+                        } label: { heading(item, "查看全部") }
+                        BookGrid(books: Array(books.prefix(4)), compact: true)
+                    }
+                    Text("最近上架").font(.system(size: 19, weight: .bold))
+                    BookGrid(books: Array(store.catalog.books.sorted { ($0.added ?? 0) > ($1.added ?? 0) }.prefix(12)))
+                }.padding(.bottom, 20)
+            } else if store.searchResults.isEmpty {
+                ContentUnavailableView { Label("没有匹配的图书", image: "eb-search") }
+            } else { BookGrid(books: store.searchResults, showCategory: true) }
+        }.scrollDismissesKeyboard(.immediately).refreshable { await store.connect() }
+            .safeAreaInset(edge: .top, spacing: 6) { SearchHeader() }
+            .padding(.horizontal, 18)
     }
 
     private func shortcut(_ name: String) -> some View {
@@ -125,7 +124,7 @@ private struct TopicCard: View {
                 Text("\(list.items.count) 部精选").font(.caption.bold()).foregroundStyle(Glacier.action)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.padding(14).frame(width: 286, height: 112)
-        .background(.white.opacity(0.84), in: RoundedRectangle(cornerRadius: 18))
+        .liquid(RoundedRectangle(cornerRadius: 18), interactive: true)
     }
 }
 

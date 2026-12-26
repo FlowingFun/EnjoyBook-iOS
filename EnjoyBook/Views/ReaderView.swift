@@ -6,10 +6,14 @@ struct ReaderView: View {
     @Environment(AccountStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
-    @AppStorage("fontSize") private var fontSize = 20.0
-    @AppStorage("lineGap") private var gap = 9.0
+    @AppStorage("fontSize") private var fontSize = 19.0
+    @AppStorage("lineHeight") private var lineHeight = 1.85
+    @AppStorage("readerMargin") private var margin = 20.0
+    @AppStorage("readerBold") private var bold = false
+    @AppStorage("readerIndent") private var indent = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("theme") private var theme = 0
-    @AppStorage("serif") private var serif = true
+    @AppStorage("serif") private var serif = false
     @AppStorage("scroll") private var scroll = false
     @AppStorage("shade") private var shade = 0.0
 
@@ -22,7 +26,7 @@ struct ReaderView: View {
     @State private var page = 0
     @State private var ratio = 0.0
     @State private var size = CGSize.zero
-    @State private var focus = false
+    @State private var focus = true
     @State private var loading = true
     @State private var failure: String?
     @State private var sheet: Panel?
@@ -43,7 +47,7 @@ struct ReaderView: View {
         var id: Int { rawValue }
     }
     private var book: Book { reading.book }
-    private var paper: Paper { Paper(size: fontSize, spacing: gap, theme: theme, serif: serif, scrolling: scroll) }
+    private var paper: Paper { Paper(size: fontSize, lineHeight: lineHeight, bold: bold, indent: indent, theme: theme, serif: serif, scrolling: scroll) }
     private var heading: String { toc.indices.contains(ch) ? toc[ch].heading : book.t }
     private var progress: Int {
         guard toc.indices.contains(ch), let last = toc.last else { return 0 }
@@ -55,7 +59,11 @@ struct ReaderView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !focus || loading || failure != nil { header }
+            Button { toggleControls() } label: {
+                Text(book.t + "　" + heading).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading).frame(height: 42)
+            }
+            .opacity(focus ? 1 : 0).disabled(!focus)
             GeometryReader { geometry in
                 ZStack {
                     if let failure {
@@ -70,27 +78,57 @@ struct ReaderView: View {
                     else if let plate {
                         PlateView(image: plate, size: geometry.size, turn: turn).id(zoomReset)
                     } else if pages.ranges.indices.contains(page) {
-                        PageView(text: scroll ? pages.text : pages.slice(page),
+                        PageView(viewport: geometry.size, text: scroll ? pages.text : pages.slice(page),
                                  scroll: scroll, ratio: ratio, position: { ratio = $0; save() },
-                                 selected: { quote = $0 }, turn: turn)
+                                 selected: { quote = $0 }, turn: { direction in
+                                     if focus { turn(direction) } else { toggleControls() }
+                                 })
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .clipped()
                             .id(ch)
                     }
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .onChange(of: geometry.size, initial: true) { _, value in size = value; layout() }
             }
-            .frame(maxWidth: book.isAlbum ? .infinity : 740)
-            .padding(.horizontal, book.isAlbum ? 0 : 22)
-            .padding(.vertical, book.isAlbum ? 0 : 14)
-            if !focus { footer.disabled(loading || failure != nil) }
-            else if book.isAlbum { Button("退出专注") { focus = false } }
+            .layoutPriority(1)
+            HStack(spacing: 0) {
+                Button {
+                    targetPercent = Double(progress)
+                    sheet = .jump
+                } label: {
+                    Text(book.isAlbum ? "\(ch + 1) / \(toc.count)" :
+                            scroll ? "第 \(ch + 1) 章" : "\(page + 1) / \(pages.ranges.count)")
+                }
+                Spacer()
+                if let issue = store.syncIssue { Text(issue).lineLimit(1) }
+                Spacer()
+                Button("\(progress)%") { toggleControls() }
+            }
+            .frame(height: 36).opacity(focus && !loading && failure == nil ? 1 : 0).disabled(!focus || loading || failure != nil)
         }
-        .foregroundStyle(Color(uiColor: paper.ink))
+        .buttonStyle(.plain)
+        .font(.system(size: 12))
+        .foregroundStyle(Color(uiColor: paper.ink).opacity(0.64))
+        .padding(.horizontal, book.isAlbum ? 6 : margin)
+        .padding(.top, 14)
+        .frame(maxWidth: book.isAlbum ? .infinity : 830)
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .top) {
+            if !focus || failure != nil || loading {
+                header.padding(.top, 14).transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if !focus && failure == nil && !loading {
+                footer.transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
         .tint(paper.accent)
         .background(paper.background.ignoresSafeArea())
         .overlay { Color.black.opacity(shade).ignoresSafeArea().allowsHitTesting(false) }
         .preferredColorScheme(paper.night ? .dark : .light)
-        .statusBarHidden(focus)
+        .accessibilityAction(.escape) { dismiss() }
         .onChange(of: paper) { layout() }
         .task(id: request) { await load(request) }
         .task(id: phase) { await countTime() }
@@ -111,23 +149,30 @@ struct ReaderView: View {
         }
     }
 
+    private func toggleControls() {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { focus.toggle() }
+    }
+
     private var header: some View {
-        HStack(spacing: 10) {
-            Button { dismiss() } label: { Glyph("chevron-left", 24).frame(width: 36, height: 44) }.accessibilityLabel("返回")
-            Text(heading).font(.caption).lineLimit(1)
+        HStack(spacing: 0) {
+            Button { dismiss() } label: { Glyph("chevron-left", 24).frame(width: 46, height: 44) }.accessibilityLabel("返回")
             Spacer()
-            ShelfButton(book: book).labelStyle(.iconOnly)
+            Button { store.toggle(book) } label: {
+                Glyph(store.state.shelf.contains(book.i) ? "library" : "book-plus", 23)
+                    .frame(width: 46, height: 44)
+            }.accessibilityLabel("加入或移出书架")
             Button { togglePin() } label: {
-                Glyph("bookmark", 22).frame(width: 36, height: 36)
+                Glyph("bookmark", 22).frame(width: 46, height: 44)
                     .background(paper.accent.opacity(pin == nil ? 0 : 0.15), in: Circle())
             }.disabled(loading || failure != nil).accessibilityLabel(pin == nil ? "添加书签" : "取消书签")
-            ShareLink(item: book.t) { Glyph("share-2", 21) }.accessibilityLabel("分享书名")
+            ShareLink(item: book.t) { Glyph("share-2", 23).frame(width: 46, height: 44) }.accessibilityLabel("分享书名")
             Menu {
                 Button { sheet = .note } label: { Label("写笔记", image: "eb-square-pen") }.disabled(loading || failure != nil)
                 Button { focus = true } label: { Label("专注阅读", image: "eb-maximize") }
                 if book.isAlbum { Button("恢复整页") { zoomReset = UUID() } }
-            } label: { Glyph("ellipsis", 24) }.accessibilityLabel("更多")
-        }.foregroundStyle(paper.accent).padding(.horizontal, 16).frame(height: 44)
+            } label: { Glyph("ellipsis", 23).frame(width: 46, height: 44) }.accessibilityLabel("更多")
+        }.foregroundStyle(paper.accent).buttonStyle(.plain).frame(height: 50)
+            .liquid(Capsule(), neutral: true).padding(.horizontal, 12)
     }
 
     private func tool(_ icon: String, _ title: String, _ panel: Panel) -> some View {
@@ -143,24 +188,17 @@ struct ReaderView: View {
     }
 
     private var footer: some View {
-        VStack(spacing: 4) {
-            if let issue = store.syncIssue { Text(issue).font(.caption) }
-            HStack {
-                Button { turn(-1) } label: { Glyph("chevron-left").frame(width: 44, height: 36) }.accessibilityLabel("上一页")
-                Spacer()
-                if !book.isAlbum && !scroll { Text("\(page + 1) / \(pages.ranges.count)  ·") }
-                Text("\(progress)%")
-                Spacer()
-                Button { turn(1) } label: { Glyph("chevron-right").frame(width: 44, height: 36) }.accessibilityLabel("下一页")
-            }.font(.caption.monospacedDigit())
-            HStack(spacing: 0) {
-                tool("list", "目录", .contents)
-                tool("notebook-pen", "笔记", .notes)
-                tool("sliders-horizontal", "进度", .jump)
-                tool("palette", "主题", .colors)
-                tool(book.isAlbum ? "zoom-in" : "type", book.isAlbum ? "图页" : "文字", .settings)
-            }.padding(.horizontal, 8).padding(.vertical, 6).modifier(ReaderBar())
-        }.foregroundStyle(paper.accent).buttonStyle(.plain).padding(.horizontal, 16).padding(.bottom, 6)
+        HStack(spacing: 0) {
+            tool("list", "目录", .contents)
+            tool("notebook-pen", "笔记", .notes)
+            tool("sliders-horizontal", "进度", .jump)
+            tool("palette", "主题", .colors)
+            tool(book.isAlbum ? "zoom-in" : "type", book.isAlbum ? "图页" : "文字", .settings)
+        }
+        .foregroundStyle(paper.accent).buttonStyle(.plain)
+        .padding(.horizontal, 6).frame(height: 62)
+        .liquid(Capsule(), neutral: true)
+        .padding(.horizontal, 12).padding(.bottom, 10)
     }
 
     private var notes: some View {
@@ -243,7 +281,7 @@ struct ReaderView: View {
             }
             if !book.isAlbum {
                 Stepper("字号  \(Int(fontSize))", value: $fontSize, in: 14...34)
-                Stepper("行距  \(Int(gap))", value: $gap, in: 2...18)
+                Slider(value: $lineHeight, in: 1.4...2.4, step: 0.05)
                 Toggle("宋体", isOn: $serif)
                 Toggle("滚动阅读", isOn: $scroll)
             }
@@ -299,7 +337,7 @@ struct ReaderView: View {
 
     private func turn(_ delta: Int) {
         guard !loading else { return }
-        if delta == 0 { focus.toggle(); return }
+        if delta == 0 { toggleControls(); return }
         quote = ""
         if !book.isAlbum && !scroll && pages.ranges.indices.contains(page + delta) {
             page += delta
@@ -385,19 +423,5 @@ struct ReaderView: View {
                 store.change { $0.time += 10; $0.days[key, default: 0] += 10 }
             }
         }
-    }
-}
-
-private struct ReaderBar: ViewModifier {
-    @ViewBuilder func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26, *) {
-            content.glassEffect(.regular, in: Capsule())
-        } else {
-            content.background(.thinMaterial, in: Capsule())
-        }
-        #else
-        content.background(.thinMaterial, in: Capsule())
-        #endif
     }
 }

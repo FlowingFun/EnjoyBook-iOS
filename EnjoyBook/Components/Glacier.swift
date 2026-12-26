@@ -33,17 +33,70 @@ struct Glyph: View {
     }
 }
 
-extension View {
-    func icePill(_ selected: Bool, radius: CGFloat = 40) -> some View {
-        self.foregroundStyle(selected ? Glacier.action : Glacier.body)
-            .background {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(selected ? AnyShapeStyle(Glacier.ice) : AnyShapeStyle(Color.white.opacity(0.82)))
-                    .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(.white.opacity(0.82), lineWidth: 1))
-                    .shadow(color: Color(rgb: 0x3A73AF).opacity(selected ? 0.12 : 0.025), radius: selected ? 5 : 1, y: selected ? 3 : 1)
+// Keep controls over live content so the system can sample the moving backdrop.
+// On older OS versions use a translucent material with a light-catching edge.
+private struct LiquidSurface<S: InsettableShape>: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    let shape: S
+    let selected: Bool
+    let interactive: Bool
+    let neutral: Bool
+
+    private var edge: LinearGradient {
+        LinearGradient(colors: [.white.opacity(0.92), .white.opacity(0.12),
+                                .white.opacity(0.62), .black.opacity(0.10)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if opaque {
+            content.background(selected ? Color(rgb: 0xDDEEFF) : Color(uiColor: .secondarySystemBackground), in: shape)
+        } else {
+            #if compiler(>=6.2)
+            if #available(iOS 26, *) {
+                if selected {
+                    content.glassEffect(.regular.tint(Color(rgb: 0x7CC3FF).opacity(0.30)).interactive(interactive), in: shape)
+                } else {
+                    content.glassEffect(.regular.interactive(interactive), in: shape)
+                }
+            } else {
+                fallback(content)
             }
-            .accessibilityAddTraits(selected ? .isSelected : [])
+            #else
+            fallback(content)
+            #endif
+        }
+    }
+
+    private func fallback(_ content: Content) -> some View {
+        content
+            .background {
+                shape.fill(.ultraThinMaterial)
+                    .overlay(shape.fill(Glacier.ice.opacity(neutral ? 0 : (selected ? 0.62 : 0.18))))
+                    .overlay(shape.strokeBorder(edge, lineWidth: 1.2))
+                    .shadow(color: .black.opacity(0.09), radius: 8, y: 4)
+            }
+    }
+}
+
+extension View {
+    func liquid<S: InsettableShape>(_ shape: S, selected: Bool = false, interactive: Bool = false, neutral: Bool = false) -> some View {
+        modifier(LiquidSurface(shape: shape, selected: selected, interactive: interactive, neutral: neutral))
+    }
+
+    func icePill(_ selected: Bool, radius: CGFloat = 40) -> some View {
+        foregroundStyle(selected ? Glacier.action : Glacier.body)
+            .liquid(RoundedRectangle(cornerRadius: radius, style: .continuous), selected: selected, interactive: true)
+    }
+
+    @ViewBuilder func glassGroup(spacing: CGFloat) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) {
+            GlassEffectContainer(spacing: spacing) { self }
+        } else { self }
+        #else
+        self
+        #endif
     }
 }
 
@@ -55,7 +108,7 @@ struct Chip: View {
         Button(action: action) {
             Text(text).font(.system(size: 13, weight: selected ? .semibold : .regular))
                 .padding(.horizontal, 9).frame(height: 32).icePill(selected)
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -77,12 +130,10 @@ struct SearchHeader: View {
                     Button("书库") { store.select(1) }.font(.system(size: 14, weight: .semibold)).foregroundStyle(Glacier.action)
                 }
             }.padding(.horizontal, 16).frame(height: 44)
-                .background(.white.opacity(0.80), in: Capsule())
-                .overlay(Capsule().stroke(Color(rgb: 0xCBE2F7), lineWidth: 1))
+                .liquid(Capsule())
             Button { editing = false; store.select(3) } label: {
                 Glyph("user-round", 21).frame(width: 40, height: 40).icePill(true)
             }.accessibilityLabel(store.account == nil ? "登录" : "我")
-        }.padding(.vertical, 10)
-        .shadow(color: Color(rgb: 0x28527B).opacity(0.08), radius: 6, y: 3)
+        }.glassGroup(spacing: 7).padding(.vertical, 10)
     }
 }

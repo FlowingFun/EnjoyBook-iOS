@@ -24,7 +24,7 @@ struct SettingsView: View {
                         Button { store.shelfRecent = true; store.select(2) } label: { metric("阅读分钟", store.state.time / 60) }
                         Button { store.shelfRecent = false; store.select(2) } label: { metric("书架藏书", store.state.shelf.count) }
                         NavigationLink { NotesView() } label: { metric("笔记与书签", store.state.notes.count) }
-                    }.padding(.vertical, 18).background(.white, in: RoundedRectangle(cornerRadius: 13))
+                    }.padding(.vertical, 18).liquid(RoundedRectangle(cornerRadius: 18))
                     WeekChart()
                     VStack(spacing: 0) {
                         NavigationLink { readingRank } label: { row("trophy", "我的阅读榜单") }
@@ -32,7 +32,7 @@ struct SettingsView: View {
                         NavigationLink { NotesView() } label: { row("notebook-pen", "读书笔记") }
                         updates
                         if user.role == "admin" { invitations }
-                    }.padding(.vertical, 12).background(.white, in: RoundedRectangle(cornerRadius: 13))
+                    }.padding(.vertical, 12).liquid(RoundedRectangle(cornerRadius: 18))
                     Button {
                         invite = ""
                         Task { await store.logout() }
@@ -136,7 +136,6 @@ private struct WeekChart: View {
                     }.font(.system(size: 12)).foregroundStyle(Glacier.detail).frame(maxWidth: .infinity)
                 }
             }
-        }.padding(18).background(.white.opacity(0.87), in: RoundedRectangle(cornerRadius: 20))
-            .shadow(color: Glacier.nav.opacity(0.04), radius: 9, y: 4)
+        }.padding(18).liquid(RoundedRectangle(cornerRadius: 20))
     }
 }

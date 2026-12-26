@@ -40,48 +40,47 @@ struct LibraryView: View {
     }
     var body: some View {
         let books = matches
-        VStack(spacing: 6) {
-            SearchHeader()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Text("书库").font(.system(size: 19, weight: .bold)).foregroundStyle(Glacier.ink)
-                        Spacer()
-                        NavigationLink("榜单") { CollectionList(kind: "chart") }
-                        NavigationLink("作者") { AuthorsView() }
-                    }.font(.system(size: 14)).foregroundStyle(Glacier.detail)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(categories, id: \.self) { item in
-                                Chip(text: item, selected: item == category) { category = item }
-                            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("书库").font(.system(size: 19, weight: .bold)).foregroundStyle(Glacier.ink)
+                    Spacer()
+                    NavigationLink("榜单") { CollectionList(kind: "chart") }
+                    NavigationLink("作者") { AuthorsView() }
+                }.font(.system(size: 14)).foregroundStyle(Glacier.detail)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(categories, id: \.self) { item in
+                            Chip(text: item, selected: item == category) { category = item }
                         }
-                    }.scrollClipDisabled()
-                    HStack {
-                        Text("共 \(books.count) 部").foregroundStyle(Glacier.detail)
-                        Spacer()
-                        Menu {
-                            Picker("筛选", selection: $scope) {
-                                ForEach(["全部","TOP 100","绘本","外文","轻读"], id: \.self) { Text($0) }
-                            }
-                        } label: {
-                            HStack(spacing: 5) { Glyph("sliders-horizontal", 14); Text(scope == "全部" ? "筛选" : scope) }
-                                .padding(.horizontal, 12).frame(height: 34).icePill(scope != "全部")
+                    }
+                }.scrollClipDisabled()
+                HStack {
+                    Text("共 \(books.count) 部").foregroundStyle(Glacier.detail)
+                    Spacer()
+                    Menu {
+                        Picker("筛选", selection: $scope) {
+                            ForEach(["全部","TOP 100","绘本","外文","轻读"], id: \.self) { Text($0) }
                         }
-                        Menu {
-                            Picker("排序", selection: $sort) {
-                                ForEach(["推荐排序","最新上架","篇幅最短"], id: \.self) { Text($0) }
-                            }
-                        } label: {
-                            HStack(spacing: 5) { Text(sort == "推荐排序" ? "排序" : sort); Glyph("chevron-down", 14) }
-                                .padding(.horizontal, 12).frame(height: 34).icePill(sort != "推荐排序")
+                    } label: {
+                        HStack(spacing: 5) { Glyph("sliders-horizontal", 14); Text(scope == "全部" ? "筛选" : scope) }
+                            .padding(.horizontal, 12).frame(height: 34).icePill(scope != "全部")
+                    }
+                    Menu {
+                        Picker("排序", selection: $sort) {
+                            ForEach(["推荐排序","最新上架","篇幅最短"], id: \.self) { Text($0) }
                         }
-                    }.font(.system(size: 13))
-                    if books.isEmpty { ContentUnavailableView { Label("没有匹配的图书", image: "eb-search") } }
-                    BookGrid(books: books, showCategory: true)
-                }.padding(.bottom, 20)
-            }.scrollDismissesKeyboard(.immediately)
-        }.padding(.horizontal, 18)
+                    } label: {
+                        HStack(spacing: 5) { Text(sort == "推荐排序" ? "排序" : sort); Glyph("chevron-down", 14) }
+                            .padding(.horizontal, 12).frame(height: 34).icePill(sort != "推荐排序")
+                    }
+                }.font(.system(size: 13))
+                if books.isEmpty { ContentUnavailableView { Label("没有匹配的图书", image: "eb-search") } }
+                BookGrid(books: books, showCategory: true)
+            }.padding(.bottom, 20)
+        }.scrollDismissesKeyboard(.immediately)
+            .safeAreaInset(edge: .top, spacing: 6) { SearchHeader() }
+            .padding(.horizontal, 18)
     }
 }
 
