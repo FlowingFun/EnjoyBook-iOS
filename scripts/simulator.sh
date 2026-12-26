@@ -43,10 +43,11 @@ extension AccountStore {
             account = Account(uid: 1, name: "读者", role: "reader", rev: 0, state: state)
             state.shelf = ["1","2","3"]
         }
-        if ["profile", "shelf", "selection", "avatar", "admin"].contains(page) {
-            account = Account(uid: 1, name: "读者", role: page == "admin" ? "admin" : "reader", rev: 0, state: state)
+        if ["profile", "shelf", "selection", "avatar"].contains(page) || page.hasPrefix("admin") {
+            if page.hasPrefix("admin") { client = try? APIClient("https://example.org") }
+            account = Account(uid: 1, name: "读者", role: page.hasPrefix("admin") ? "admin" : "reader", rev: 0, state: state)
             state.shelf = (1...9).map { String($0) }
-            tab = ["profile", "admin", "avatar"].contains(page) ? 3 : 2
+            tab = (["profile", "avatar"].contains(page) || page.hasPrefix("admin")) ? 3 : 2
         }
         if page == "login" || page == "register" { login = true }
         if page == "search" { query = "第1册" }
@@ -63,6 +64,40 @@ sed -i '' 's/@State private var selected: Set<String> = .*$/@State private var s
 sed -i '' 's/@State private var sort = "推荐排序"/@State private var sort = ProcessInfo.processInfo.environment["SCREEN"] == "filtered" ? "最新上架" : "推荐排序"/' EnjoyBook/Views/LibraryView.swift
 sed -i '' 's/@State private var choosing = false/@State private var choosing = ProcessInfo.processInfo.environment["SCREEN"] == "selection"/' EnjoyBook/Views/LibraryView.swift
 sed -i '' 's/@State private var avatar = false/@State private var avatar = ProcessInfo.processInfo.environment["SCREEN"] == "avatar"/' EnjoyBook/Views/SettingsView.swift
+# Exercise disclosure separately from issuance, with no network or real codes.
+python3 - <<'ADMIN'
+from pathlib import Path
+p = Path("EnjoyBook/Views/SettingsView.swift")
+s = p.read_text()
+start = s.index('let result: Code = try await api.fetch("invite"')
+end = s.index('\n', start)
+s = s[:start] + """previewRequests += 1
+                try await Task.sleep(for: .milliseconds(100))
+                let result = Code(code: "DEMO-ONLY-1234-5678-ABCD")""" + s[end:]
+s = s.replace('    private func toggleInvitation()', """    @State private var previewRequests = 0
+    private func previewInvitations() async {
+        guard let screen = ProcessInfo.processInfo.environment["SCREEN"], screen.hasPrefix("admin") else { return }
+        try? await Task.sleep(for: .milliseconds(180))
+        guard !Task.isCancelled else { return }
+        if screen == "admin" { return }
+        toggleInvitation()
+        precondition(inviteExpanded && !working && previewRequests == 0)
+        if screen == "adminOpen" { return }
+        generateInvitation()
+        generateInvitation()
+        toggleInvitation()
+        precondition(!inviteExpanded && working)
+        try? await Task.sleep(for: .milliseconds(350))
+        precondition(!inviteExpanded && !working && !invite.isEmpty && previewRequests == 1)
+        let previous = invite
+        toggleInvitation()
+        precondition(inviteExpanded && invite == previous && previewRequests == 1)
+    }
+
+    private func toggleInvitation()""")
+s = s.replace('        .sheet(isPresented: $avatar)', '        .task { await previewInvitations() }\n        .sheet(isPresented: $avatar)', 1)
+p.write_text(s)
+ADMIN
 sed -i '' 's/await load(request)/await sampleChapter()/;s/try await ChapterSource.fetch(index, book: book, api: api, initial: initial)/try await Self.sampleSource(index)/' EnjoyBook/Views/ReaderView.swift
 # Show the actual paging layout with neighbors on both sides and at the end.
 sed -i '' '/^                \.scrollPosition(id: \$currentID)/a\
@@ -404,7 +439,7 @@ ready="$container/Documents/ready"
 failures=0
 inkPages="readInk readInkNext readInkMenu readInkSettings readArt readInkArt"
 boundaryPages="readNightTheme readNightLive readDeepPatterns readDeepType readTurn readWarm readBack readNightNotes readDeepTOC readNightJump readDeepEditor readNightFailure"
-libraryPages="selection shelf detail home homeMiddle homeLast launch rank rankFilled avatar admin library navigation filtered profile login register recent recentFilled search empty topics charts collection authors notes notesFilled connectionError syncError"
+libraryPages="admin adminOpen adminCode selection shelf detail home homeMiddle homeLast launch rank rankFilled avatar library navigation filtered profile login register recent recentFilled search empty topics charts collection authors notes notesFilled connectionError syncError"
 readerPages="read read2 readMenu readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
 case "${GALLERY_SUITE:-all}" in
     library) pages="$libraryPages" ;;

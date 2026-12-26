@@ -4,6 +4,8 @@ import PhotosUI
 struct SettingsView: View {
     @Environment(AccountStore.self) private var store
     @State private var avatar = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var inviteExpanded = false
     @State private var invite = ""
     @State private var status = ""
     @State private var update: AvailableUpdate?
@@ -14,6 +16,10 @@ struct SettingsView: View {
     @State private var confirmLogout = false
 
     var body: some View {
+        ScrollViewReader { proxy in profile(proxy) }
+    }
+
+    private func profile(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
             if let user = store.account {
                 VStack(spacing: 16) {
@@ -42,7 +48,7 @@ struct SettingsView: View {
                         NavigationLink { RecentReadingView() } label: { row("history", "最近阅读") }
                         NavigationLink { NotesView() } label: { row("notebook-pen", "读书笔记") }
                         updates
-                        if user.role == "admin" { invitations }
+                        if user.role == "admin" { invitations(proxy) }
                     }.padding(.vertical, 12).liquid(RoundedRectangle(cornerRadius: 18))
                     Button {
                         confirmLogout = true
@@ -60,41 +66,107 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $avatar) { AvatarPanel().scrollIndicators(.hidden).preferredColorScheme(.light) }
         .onChange(of: store.account?.uid) {
-            invite = ""
-            inviteError = ""
-            copied = false
+            resetInvitation()
             update = nil
             status = ""
         }
+        .onChange(of: store.account?.role) {
+            if store.account?.role != "admin" { resetInvitation() }
+        }
     }
 
-    @ViewBuilder private var invitations: some View {
-        Button {
-            Task {
-                guard !working, let api = store.client, let uid = store.account?.uid else { return }
-                working = true
-                inviteError = ""
-                defer { working = false }
-                do {
-                    struct Code: Decodable { let code: String }
-                    let result: Code = try await api.fetch("invite", method: "POST", body: Data("{}".utf8))
-                    guard uid == store.account?.uid else { return }
-                    invite = result.code
-                    copied = false
-                } catch { if uid == store.account?.uid { inviteError = error.localizedDescription } }
+    private func resetInvitation() {
+        inviteExpanded = false
+        invite = ""
+        inviteError = ""
+        copied = false
+    }
+
+    private func toggleInvitation() {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            inviteExpanded.toggle()
+        }
+    }
+
+    @ViewBuilder private func invitations(_ proxy: ScrollViewProxy) -> some View {
+        Button(action: toggleInvitation) {
+            row("ticket", "邀请码", expanded: inviteExpanded)
+        }
+        .accessibilityValue(inviteExpanded ? "已展开" : "已收起")
+        .accessibilityHint(inviteExpanded ? "收起邀请码面板" : "展开后可生成邀请码")
+        if inviteExpanded {
+            VStack(spacing: 10) {
+                if !invite.isEmpty {
+                    Text(invite).font(.system(size: 15, weight: .medium, design: .monospaced))
+                        .lineLimit(1).minimumScaleFactor(0.7).textSelection(.enabled)
+                        .foregroundStyle(Glacier.ink).privacySensitive()
+                }
+                Text("有效期 7 天，仅可使用一次。").font(.footnote).foregroundStyle(Glacier.detail)
+                if !inviteError.isEmpty {
+                    Text(inviteError).font(.footnote).foregroundStyle(Glacier.error)
+                }
+                HStack(spacing: 10) {
+                    if !invite.isEmpty {
+                        Button {
+                            UIPasteboard.general.string = invite
+                            copied = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Glyph(copied ? "check" : "copy", 16)
+                                Text(copied ? "已复制" : "复制邀请码")
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44).icePill(true).contentShape(Capsule())
+                        }
+                        .task(id: copied) {
+                            guard copied else { return }
+                            try? await Task.sleep(for: .seconds(2))
+                            if !Task.isCancelled { copied = false }
+                        }
+                        .onDisappear { copied = false }
+                    }
+                    Button(action: generateInvitation) {
+                        HStack(spacing: 6) {
+                            if working { ProgressView().controlSize(.small) }
+                            Text(working ? "生成中…" : (invite.isEmpty ? "生成邀请码" : "再生成一个"))
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44).icePill(invite.isEmpty).contentShape(Capsule())
+                    }.disabled(working)
+                }
+                .font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
-        } label: { row("ticket", working ? "正在生成…" : "生成邀请码") }.disabled(working)
-        if !inviteError.isEmpty { Text(inviteError).font(.footnote).foregroundStyle(Glacier.error) }
-        if !invite.isEmpty {
-            VStack(spacing: 4) {
-                Text(invite).font(.subheadline.monospaced()).textSelection(.enabled).minimumScaleFactor(0.8).lineLimit(1)
-                Button(copied ? "已复制" : "复制邀请码") {
-                    UIPasteboard.general.string = invite
-                    copied = true
-                }.font(.subheadline.bold()).frame(height: 44).foregroundStyle(Glacier.action)
-                Text("7 天内有效，仅可使用一次。").font(.caption).foregroundStyle(Glacier.detail)
-            }.padding(12).frame(maxWidth: .infinity)
-            .background(Glacier.ice.opacity(0.36), in: RoundedRectangle(cornerRadius: 14)).padding(.horizontal, 18)
+            .padding(14).frame(maxWidth: .infinity)
+            .background(Glacier.ice.opacity(0.36), in: RoundedRectangle(cornerRadius: 16))
+            .padding(.horizontal, 16).padding(.bottom, 6)
+            .id("invitationPanel")
+            .transition(.opacity)
+            .task(id: [invite, inviteError]) {
+                // Wait for the panel layout before revealing controls near the bottom of a small screen.
+                if !reduceMotion { try? await Task.sleep(for: .milliseconds(200)) }
+                guard !Task.isCancelled, inviteExpanded else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                    proxy.scrollTo("invitationPanel")
+                }
+            }
+        }
+    }
+
+    private func generateInvitation() {
+        guard inviteExpanded, !working, let user = store.account, user.role == "admin",
+              let api = store.client else { return }
+        working = true
+        inviteError = ""
+        Task {
+            defer { working = false }
+            do {
+                struct Code: Decodable { let code: String }
+                let result: Code = try await api.fetch("invite", method: "POST", body: Data("{}".utf8))
+                guard store.account?.uid == user.uid, store.account?.role == "admin" else { return }
+                invite = result.code
+                copied = false
+            } catch {
+                guard store.account?.uid == user.uid, store.account?.role == "admin" else { return }
+                inviteError = error.localizedDescription
+            }
         }
     }
 
@@ -118,13 +190,14 @@ struct SettingsView: View {
         if !status.isEmpty { Text(status).font(.footnote).foregroundStyle(Glacier.detail).padding(.bottom, 10) }
     }
 
-    private func row(_ icon: String, _ name: String, detail: String? = nil) -> some View {
+    private func row(_ icon: String, _ name: String, detail: String? = nil, expanded: Bool = false) -> some View {
         HStack(spacing: 13) {
             Glyph(icon, 18)
             Text(name).font(.system(size: 15)).foregroundStyle(Glacier.ink)
             Spacer()
             if let detail { Text(detail).font(.footnote.monospacedDigit()).foregroundStyle(Glacier.detail) }
-            Glyph("chevron-right", 17).foregroundStyle(Glacier.muted)
+            Glyph("chevron-right", 17).foregroundStyle(expanded ? Glacier.action : Glacier.muted)
+                .rotationEffect(.degrees(expanded ? 90 : 0))
         }.padding(.horizontal, 22).frame(height: 52).contentShape(Rectangle())
     }
 
