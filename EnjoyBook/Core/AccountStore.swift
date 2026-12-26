@@ -35,6 +35,19 @@ final class AccountStore {
     var syncIssue: String?
     private var timer: Task<Void, Never>?
 
+    var week: [Int] {
+        let calendar = Calendar(identifier: .gregorian)
+        let now = Date.now
+        let offset = (calendar.component(.weekday, from: now) + 5) % 7
+        let date = DateFormatter()
+        date.locale = Locale(identifier: "en_US_POSIX")
+        date.dateFormat = "EEE MMM dd yyyy"
+        return (0..<7).map { index in
+            let day = calendar.date(byAdding: .day, value: index - offset, to: now) ?? now
+            return state.days[date.string(from: day)] ?? 0
+        }
+    }
+
     var recent: [Book] {
         catalog.books.filter { state.pos[$0.i] != nil }.sorted {
             (state.pos[$0.i]?.at ?? 0) > (state.pos[$1.i]?.at ?? 0)

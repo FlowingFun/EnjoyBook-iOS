@@ -75,16 +75,7 @@ struct HomeView: View {
 private struct Recommendation: View {
     @Environment(AccountStore.self) private var store
     let book: Book
-    private var minutes: Int {
-        let date = DateFormatter()
-        date.locale = Locale(identifier: "en_US_POSIX")
-        date.dateFormat = "EEE MMM dd yyyy"
-        return (0..<7).reduce(0) { result, offset in
-            let day = Calendar.current.date(byAdding: .day, value: -offset, to: Date.now) ?? .now
-            return result + (store.state.days[date.string(from: day)] ?? 0)
-        } / 60
-    }
-
+    private var minutes: Int { store.week.reduce(0, +) / 60 }
     var body: some View {
         let mark = store.state.pos[book.i]
         Button { store.open(book) } label: {

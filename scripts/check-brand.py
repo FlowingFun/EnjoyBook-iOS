@@ -16,7 +16,7 @@ assets = app / "Assets.xcassets"
 icons = {"book-open", "library", "user-round", "layout-grid"}
 icons |= {icon + "-selected" for icon in icons}
 for p in app.rglob("*.swift"):
-    icons.update(re.findall(r'(?:(?:Glyph|tool|field)[(]"|"eb-)([a-z0-9-]+)"', p.read_text()))
+    icons.update(re.findall(r'(?:(?:Glyph|tool|field|row)[(]"|"eb-)([a-z0-9-]+)"', p.read_text()))
 for name in icons:
     folder = assets / ("eb-" + name + ".imageset")
     meta = json.loads((folder / "Contents.json").read_text())

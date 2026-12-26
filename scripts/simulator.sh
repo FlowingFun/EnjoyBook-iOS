@@ -28,24 +28,32 @@ extension AccountStore {
     }
 }
 SWIFT
+sed -n '/^private struct LaunchView:/,$p' EnjoyBook/EnjoyBookApp.swift > launch.swift
 cat > EnjoyBook/EnjoyBookApp.swift <<'SWIFT'
 import SwiftUI
+import UIKit
 @main struct Gallery: App {
     @State private var store = AccountStore()
     var body: some Scene {
         WindowGroup {
-            MainTabView().environment(store).tint(Glacier.action).preferredColorScheme(.light)
-                .task { store.preview(ProcessInfo.processInfo.environment["SCREEN"] ?? "home") }
+            let page = ProcessInfo.processInfo.environment["SCREEN"] ?? "home"
+            if page == "launch" {
+                LaunchView().ignoresSafeArea()
+            } else {
+                MainTabView().environment(store).tint(Glacier.action).preferredColorScheme(.light)
+                    .task { store.preview(page) }
+            }
         }
     }
 }
 SWIFT
+cat launch.swift >> EnjoyBook/EnjoyBookApp.swift
 udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"];print(next(i["udid"] for k in sorted(d,reverse=True) if "iOS" in k for i in d[k] if i["name"].startswith("iPhone")))')
 xcrun simctl boot "$udid"
 xcodebuild -quiet -project EnjoyBook.xcodeproj -scheme EnjoyBook -configuration Debug -destination "platform=iOS Simulator,id=$udid" -derivedDataPath DerivedData ENJOYBOOK_API_BASE_URL=https://example.org/enjoy-book build
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" DerivedData/Build/Products/Debug-iphonesimulator/EnjoyBook.app
-for page in home login library shelf profile; do
+for page in home login library shelf profile launch; do
     SIMCTL_CHILD_SCREEN="$page" xcrun simctl launch --terminate-running-process "$udid" app.enjoybook.ios
     sleep 6
     xcrun simctl io "$udid" screenshot "screens/$page.png"

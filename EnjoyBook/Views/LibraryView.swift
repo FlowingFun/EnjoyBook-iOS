@@ -87,21 +87,58 @@ struct LibraryView: View {
 
 struct ShelfView: View {
     @Environment(AccountStore.self) private var store
+    @State private var choosing = false
+    @State private var selected: Set<String> = []
     var body: some View {
         let books = store.shelfRecent ? store.recent : store.state.shelf.compactMap { store.book($0) }
         ScrollView {
             HStack {
-                Chip(text: "我的书架  \(store.state.shelf.count)", selected: !store.shelfRecent) { store.shelfRecent = false }
-                Chip(text: "最近阅读  \(store.recent.count)", selected: store.shelfRecent) { store.shelfRecent = true }
+                Menu {
+                    Button("我的书架") { store.shelfRecent = false }
+                    Button("最近阅读") { store.shelfRecent = true }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(store.shelfRecent ? "最近阅读" : "我的书架").font(.system(size: 20, weight: .bold))
+                        Glyph("chevron-down", 14)
+                    }.foregroundStyle(Glacier.ink)
+                }.disabled(choosing)
                 Spacer()
-            }.padding(.vertical, 16)
+                if !store.shelfRecent && !books.isEmpty {
+                    Button {
+                        selected.removeAll()
+                        choosing.toggle()
+                    } label: {
+                        HStack(spacing: 4) { Glyph("list-checks", 16); Text(choosing ? "取消" : "选择") }
+                            .font(.system(size: 14, weight: .semibold)).foregroundStyle(Glacier.body)
+                    }
+                }
+            }.padding(.vertical, 22)
             if books.isEmpty {
                 ContentUnavailableView {
                     Label(store.shelfRecent ? "暂无阅读记录" : "书架还是空的", image: "eb-book-open")
                 } actions: { Button("逛逛书库") { store.select(1) }.padding(12).icePill(true) }
             }
-            BookGrid(books: books)
-        }.padding(.horizontal, 18)
+            if choosing {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 20)], spacing: 20) {
+                    ForEach(books) { book in
+                        Button {
+                            if !selected.insert(book.i).inserted { selected.remove(book.i) }
+                        } label: {
+                            CoverImage(book: book).overlay(alignment: .bottomTrailing) {
+                                Circle().fill(selected.contains(book.i) ? Glacier.action : .white)
+                                    .frame(width: 25, height: 25)
+                                    .overlay { if selected.contains(book.i) { Glyph("check").foregroundStyle(.white) } }
+                                    .padding(6)
+                            }
+                        }.accessibilityLabel(book.t)
+                    }
+                }
+                Button("移出书架（"+String(selected.count)+"）") {
+                    store.change { $0.shelf.removeAll { selected.contains($0) } }
+                    choosing = false
+                }.disabled(selected.isEmpty).padding(14).icePill(true)
+            } else { BookGrid(books: books) }
+        }.padding(.horizontal, 22)
     }
 }
 
@@ -110,7 +147,17 @@ struct NotesView: View {
     @State private var query = ""
     var body: some View {
         Group {
-            if store.state.notes.isEmpty { ContentUnavailableView { Label("还没有笔记与书签", image: "eb-notebook-pen") } }
+            if store.state.notes.isEmpty {
+                ContentUnavailableView {
+                    VStack(spacing: 20) {
+                        Glyph("book-open", 48).foregroundStyle(Color(rgb: 0x60AAFF))
+                        Text("还没有笔记").font(.title3.bold())
+                    }
+                } description: {
+                    Text("阅读时选中文字，就能摘录或写下想法。").foregroundStyle(Glacier.detail)
+                }
+                .background(Glacier.background.ignoresSafeArea())
+            }
             else {
                 List {
                     ForEach(store.state.notes, id: \.self) { mark in
