@@ -23,6 +23,7 @@ struct ReaderView: View {
     @AppStorage("scroll") private var scroll = false
     @AppStorage("shade") private var shade = 0.0
 
+    @State private var initialPreferences: ReaderPreferences?
     @State private var toc: [ChapterInfo] = []
     @State private var content: Chapter?
     @State private var images: [Int: UIImage] = [:]
@@ -143,10 +144,11 @@ struct ReaderView: View {
         }
         .accessibilityAction(.escape) { dismiss() }
         .onChange(of: paper) { layout() }
+        .onAppear { restorePreferences() }
         .task(id: request) { await load(request) }
         .task(id: phase) { await countTime() }
-        .onDisappear { Task { await store.flush() } }
-        .sheet(item: $sheet) { panel in
+        .onDisappear { syncPreferences(); Task { await store.flush() } }
+        .sheet(item: $sheet, onDismiss: syncPreferences) { panel in
             NavigationStack {
                 Group {
                     switch panel {
@@ -172,6 +174,38 @@ struct ReaderView: View {
             .presentationDetents([.height(panel == .jump ? 290 : panel == .settings ? 452 : 505), .large])
             .presentationBackgroundInteraction(.disabled)
         }
+    }
+
+    private var preferences: ReaderPreferences {
+        ReaderPreferences(size: fontSize, line: lineHeight, margin: margin, serif: serif, bold: bold,
+                          indent: indent, scroll: scroll, theme: theme, texture: texture,
+                          day: dayPaper, night: nightPaper, automatic: autoNight)
+    }
+
+    private func restorePreferences() {
+        guard initialPreferences == nil else { return }
+        var values = preferences
+        values.restore(store.state.prefs)
+        fontSize = min(32, max(15, values.size))
+        lineHeight = values.line
+        margin = values.margin
+        serif = values.serif
+        bold = values.bold
+        indent = values.indent
+        scroll = values.scroll
+        dayPaper = values.day
+        nightPaper = values.night
+        autoNight = values.automatic
+        theme = autoNight ? (systemScheme == .dark ? nightPaper : dayPaper) : values.theme
+        texture = values.texture
+        initialPreferences = preferences
+    }
+
+    private func syncPreferences() {
+        guard let baseline = initialPreferences, baseline != preferences else { return }
+        let current = preferences
+        store.change { current.writeChanges(since: baseline, into: &$0.prefs) }
+        initialPreferences = current
     }
 
     private func toggleControls() {

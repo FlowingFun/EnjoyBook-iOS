@@ -47,3 +47,26 @@ for path in CommandLine.arguments.dropFirst() {
     print("Decoded \(catalog.books.count) editions and \(catalog.collections?.count ?? 0) collections")
 }
 print("Core checks passed")
+
+var preferences = ReaderPreferences()
+var web: [String: JSON] = ["paper": .number(3), "texture": .number(12), "ink": .bool(false),
+    "print": .object(["size": .number(23), "pad": .number(999), "font": .number(0), "other": .string("keep")]),
+    "avatar": .string("preset:glacier")]
+preferences.restore(web)
+precondition(preferences.theme == 2 && preferences.texture == 11 && preferences.scroll)
+precondition(preferences.size == 23 && preferences.margin == 36 && preferences.serif)
+let prior = preferences
+let untouched = web
+preferences.writeChanges(since: prior, into: &web)
+precondition(web == untouched)
+preferences.theme = 3
+preferences.indent = false
+preferences.texture = 3
+preferences.writeChanges(since: prior, into: &web)
+precondition(web["paper"] == .number(2) && web["texture"] == .number(4))
+guard case let .object(typography) = web["print"] else { fatalError() }
+precondition(typography["other"] == .string("keep") && web["avatar"] == untouched["avatar"])
+var restored = ReaderPreferences()
+restored.restore(web)
+precondition(restored == preferences)
+print("Reader preferences round trip passed")

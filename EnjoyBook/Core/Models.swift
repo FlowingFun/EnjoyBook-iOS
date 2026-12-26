@@ -215,3 +215,56 @@ extension Contents {
         return (min(chapters.count - 1, max(0, index)), min(1, max(0, ratio)))
     }
 }
+
+// The first iOS release assigned night paper index 2; the Web app uses 3.
+// Web texture 3 is retired. Keep both sets of identifiers stable.
+struct ReaderPreferences: Equatable {
+    static let papers = [0, 1, 3, 2, 4, 5, 6, 7]
+    static let patterns = [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    var size = 19.0, line = 1.85, margin = 20.0
+    var serif = false, bold = false, indent = true, scroll = false
+    var theme = 0, texture = 0, day = 0, night = 2
+    var automatic = false
+
+    mutating func restore(_ prefs: [String: JSON]) {
+        if case let .object(print) = prefs["print"] {
+            if case let .number(value) = print["size"] { size = min(32, max(15, value)) }
+            if case let .number(value) = print["line"] { line = min(2.4, max(1.4, value)) }
+            if case let .number(value) = print["pad"] { margin = min(36, max(12, value)) }
+            if case let .number(value) = print["font"] { serif = value == 0 }
+            if case let .number(value) = print["weight"] { bold = value == 1 }
+            if case let .bool(value) = print["indent"] { indent = value }
+        }
+        if case let .bool(value) = prefs["ink"] { scroll = !value }
+        if case let .bool(value) = prefs["autoDark"] { automatic = value }
+        func index(_ key: String, _ ids: [Int]) -> Int? {
+            guard case let .number(value) = prefs[key] else { return nil }
+            return ids.firstIndex { Double($0) == value }
+        }
+        if let i = index("paper", Self.papers) { theme = i }
+        if let i = index("texture", Self.patterns) { texture = i }
+        if let i = index("lastDay", Self.papers), i != 2 && i != 7 { day = i }
+        if let i = index("lastNight", Self.papers), i == 2 || i == 7 { night = i }
+    }
+
+    func writeChanges(since base: Self, into prefs: inout [String: JSON]) {
+        var print: [String: JSON] = [:]
+        if case let .object(previous) = prefs["print"] { print = previous }
+        if size != base.size || line != base.line || margin != base.margin || serif != base.serif ||
+            bold != base.bold || indent != base.indent {
+            print["size"] = .number(size)
+            print["line"] = .number(line)
+            print["pad"] = .number(margin)
+            print["font"] = .number(serif ? 0 : 1)
+            print["weight"] = .number(bold ? 1 : 0)
+            print["indent"] = .bool(indent)
+            prefs["print"] = .object(print)
+        }
+        if theme != base.theme && !automatic { prefs["paper"] = .number(Double(Self.papers[theme])) }
+        if texture != base.texture { prefs["texture"] = .number(Double(Self.patterns[texture])) }
+        if day != base.day { prefs["lastDay"] = .number(Double(Self.papers[day])) }
+        if night != base.night { prefs["lastNight"] = .number(Double(Self.papers[night])) }
+        if scroll != base.scroll { prefs["ink"] = .bool(!scroll) }
+        if automatic != base.automatic { prefs["autoDark"] = .bool(automatic) }
+    }
+}

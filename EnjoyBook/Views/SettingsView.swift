@@ -221,8 +221,8 @@ private struct AvatarPanel: View {
                         Text("更换后会同步到你的所有登录设备").font(.caption).foregroundStyle(Glacier.detail)
                         HStack {
                             PhotosPicker(selection: $photo, matching: .images) {
-                                Text("上传照片").padding(10).icePill(true)
-                            }
+                                Text("上传照片")
+                            }.padding(10).icePill(true)
                             Button { set("") } label: { Text("恢复默认").padding(10).icePill(false) }
                         }.font(.subheadline)
                     }
