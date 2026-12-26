@@ -11,7 +11,8 @@ enum Glacier {
     static let ink = Color(rgb: 0x212832)
     static let title = Color(rgb: 0x1A2B40)
     static let body = Color(rgb: 0x49505A)
-    static let muted = Color(rgb: 0x858C96)
+    static let muted = Color(rgb: 0x566477)
+    static let error = Color(rgb: 0xA92934)
     static let detail = Color(rgb: 0x516679)
     static let nav = Color(rgb: 0x435267)
     static let ice = LinearGradient(stops: [

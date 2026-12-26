@@ -151,7 +151,7 @@ struct ReaderView: View {
             if hasPage {
                 if let failure {
                     HStack {
-                        Text(failure).lineLimit(2)
+                        Text(failure).lineLimit(2).foregroundStyle(Color(uiColor: paper.ink))
                         Button("重试") { request = Destination(chapter: request.chapter, anchor: request.anchor, pageTurn: request.pageTurn) }
                         Button("取消") { self.failure = nil }
                     }.font(.footnote).padding(12).readerBar(paper).padding(.bottom, 84)
@@ -216,6 +216,7 @@ struct ReaderView: View {
                 }
                 .scrollContentBackground(.hidden)
                 .background(paper.background.ignoresSafeArea())
+                .toolbarColorScheme(panelScheme, for: .navigationBar)
                 .foregroundStyle(Color(uiColor: paper.ink))
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -225,7 +226,6 @@ struct ReaderView: View {
             }
             // A sheet owns its UIKit appearance, even when the reader underneath
             // already uses a dark paper. Update it while the picker is still open.
-            .toolbarColorScheme(panelScheme, for: .navigationBar)
             .environment(\.colorScheme, panelScheme)
             .preferredColorScheme(panelScheme)
             .presentationBackground(paper.background)
@@ -327,7 +327,7 @@ struct ReaderView: View {
         List {
             Button { sheet = .note } label: { Label("写笔记", image: "eb-pen-line") }
             if !store.state.notes.contains(where: { $0.i == book.i }) {
-                Text("本书还没有笔记").foregroundStyle(.secondary)
+                Text("本书还没有笔记").foregroundStyle(paper.accent)
             }
             ForEach(store.state.notes.filter { $0.i == book.i }, id: \.self) { mark in
                 Button {
@@ -371,7 +371,7 @@ struct ReaderView: View {
                     HStack {
                         Button("上一章") { navigate(Destination(chapter: ch - 1)) }.disabled(ch == 0)
                         Spacer()
-                        Text("第 \(index + 1) / \(toc.count) 章").foregroundStyle(.secondary)
+                        Text("第 \(index + 1) / \(toc.count) 章").foregroundStyle(paper.accent)
                         Spacer()
                         Button("下一章") { navigate(Destination(chapter: ch + 1)) }.disabled(ch + 1 == toc.count)
                     }
@@ -381,7 +381,7 @@ struct ReaderView: View {
                         Button("上一页") { sheet = nil; turn(-1) }.disabled(ch == 0 && page == 0)
                         Spacer()
                         Text(book.isAlbum ? "\(ch + 1) / \(toc.count) 页" : "本章 \(page + 1) / \(pages.ranges.count) 页")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(paper.accent)
                         Spacer()
                         Button("下一页") { sheet = nil; turn(1) }
                             .disabled(ch + 1 == toc.count && (book.isAlbum || page + 1 == pages.ranges.count))
@@ -518,7 +518,7 @@ struct ReaderView: View {
                 Text("每页").tag(InkRefresh.everyPage)
             }.pickerStyle(.segmented).disabled(reduceMotion || dimFlashes)
             Text(reduceMotion || dimFlashes ? "系统辅助功能已关闭闪屏。" : "整页刷新会短暂反色，仅在翻页模式下生效。")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(paper.accent)
         }
     }
 
@@ -552,8 +552,8 @@ struct ReaderView: View {
 
     private var editor: some View {
         Form {
-            Section("摘录") { TextField("长按正文选文，或在此输入", text: $quote, axis: .vertical) }
-            Section("笔记") { TextField("写下你的想法", text: $thought, axis: .vertical).lineLimit(4...10) }
+            Section("摘录") { TextField("摘录", text: $quote, prompt: Text("长按正文选文，或在此输入").foregroundColor(paper.accent), axis: .vertical) }
+            Section("笔记") { TextField("笔记", text: $thought, prompt: Text("写下你的想法").foregroundColor(paper.accent), axis: .vertical).lineLimit(4...10) }
         }.navigationTitle("写笔记").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Button("保存") {

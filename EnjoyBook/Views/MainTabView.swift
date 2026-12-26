@@ -37,10 +37,10 @@ struct MainTabView: View {
         }
         .safeAreaInset(edge: .top) {
             if let issue = store.syncIssue {
-                Text(issue).font(.caption).padding(8).background(.regularMaterial, in: Capsule())
+                Text(issue).font(.caption).foregroundStyle(Glacier.error).padding(8).background(.regularMaterial, in: Capsule())
             }
         }
-        .sheet(isPresented: $model.login) { LoginView() }
+        .sheet(isPresented: $model.login) { LoginView().preferredColorScheme(.light) }
         .fullScreenCover(item: $model.reading) { reading in
             if let client = store.client { ReaderView(reading: reading, api: client) }
         }

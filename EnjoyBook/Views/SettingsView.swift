@@ -51,7 +51,7 @@ struct SettingsView: View {
                 .buttonStyle(.plain).padding(18).frame(maxWidth: 720)
             }
         }
-        .sheet(isPresented: $avatar) { AvatarPanel() }
+        .sheet(isPresented: $avatar) { AvatarPanel().preferredColorScheme(.light) }
         .onChange(of: store.account?.uid) { invite = "" }
     }
 
@@ -86,7 +86,7 @@ struct SettingsView: View {
             }
         } label: { row("smartphone", "检查更新 · " + AppUpdateChecker.currentVersion) }
         if let update { Link("安装 \(update.version)", destination: update.sourcePageURL) }
-        if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
+        if !status.isEmpty { Text(status).foregroundStyle(Glacier.detail) }
     }
 
     private func row(_ icon: String, _ name: String) -> some View {
@@ -94,7 +94,7 @@ struct SettingsView: View {
             Glyph(icon, 18)
             Text(name).font(.system(size: 15)).foregroundStyle(Glacier.ink)
             Spacer()
-            Glyph("chevron-right", 17).foregroundStyle(Color(rgb: 0xA4B0C2))
+            Glyph("chevron-right", 17).foregroundStyle(Glacier.muted)
         }.padding(.horizontal, 22).frame(height: 52).contentShape(Rectangle())
     }
 
@@ -247,7 +247,7 @@ private struct AvatarPanel: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
                     .background(Glacier.ice.opacity(0.58), in: RoundedRectangle(cornerRadius: 16))
-                if failed { Text("图片无法读取，请换一张试试。").font(.footnote).foregroundStyle(.red) }
+                if failed { Text("图片无法读取，请换一张试试。").font(.footnote).foregroundStyle(Glacier.error) }
                 Text("或选择配色头像").font(.subheadline).foregroundStyle(Glacier.detail)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 15) {
                     ForEach(ProfileFace.palettes.indices, id: \.self) { i in

@@ -57,8 +57,8 @@ final class TurnSamples: @unchecked Sendable {
     var count: Int { lock.withLock { offsets.count } }
 }
 private struct TurnProbe: ViewModifier, Animatable {
-    var fraction: CGFloat
-    var animatableData: CGFloat {
+    nonisolated var fraction: CGFloat
+    nonisolated var animatableData: CGFloat {
         get { fraction }
         set { fraction = newValue; TurnSamples.shared.add(newValue) }
     }
@@ -220,6 +220,7 @@ extension ReaderView {
         }
         focus = ["read", "read2", "readInk", "readInkNext", "readArt", "readInkArt"].contains(mode ?? "")
         switch mode {
+        case "readNightFailure": failure = "暂时无法连接书库"
         case "readNightTheme": sheet = .colors
         case "readDeepPatterns": patterns = true; sheet = .colors
         case "readNightLive":
@@ -230,10 +231,10 @@ extension ReaderView {
         case "readType", "readDeepType": sheet = .settings
         case "readTheme", "readInkSettings": sheet = .colors
         case "readPatterns": patterns = true; sheet = .colors
-        case "readJump": sheet = .jump
-        case "readTOC": sheet = .contents
-        case "readNotes": sheet = .notes
-        case "readEditor": sheet = .note
+        case "readJump", "readNightJump": sheet = .jump
+        case "readTOC", "readDeepTOC": sheet = .contents
+        case "readNotes", "readNightNotes": sheet = .notes
+        case "readEditor", "readDeepEditor": sheet = .note
         default: break
         }
         await galleryReady()
@@ -296,7 +297,7 @@ container=$(xcrun simctl get_app_container "$udid" app.enjoybook.ios data)
 ready="$container/Documents/ready"
 failures=0
 inkPages="readInk readInkNext readInkMenu readInkSettings readArt readInkArt"
-boundaryPages="readNightTheme readNightLive readDeepPatterns readDeepType readTurn readWarm readBack"
+boundaryPages="readNightTheme readNightLive readDeepPatterns readDeepType readTurn readWarm readBack readNightNotes readDeepTOC readNightJump readDeepEditor readNightFailure"
 pages="launch read read2 readMenu readTOC readNotes readEditor readType readTheme readPatterns readJump rank avatar selection admin home library profile login register shelf recent search empty detail topics charts collection authors notes $boundaryPages $inkPages"
 if [[ "${GITHUB_REF_NAME:-}" == codex/ios-eink ]]; then pages="read $inkPages"; fi
 if [[ "${GITHUB_REF_NAME:-}" == codex/ios-smooth* ]]; then pages="read readTurn readWarm readInk home library"; fi

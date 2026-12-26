@@ -97,7 +97,10 @@ private struct Recommendation: View {
                     CachedCover(url: store.client?.site.appending(path: book.cover)) { image in
                         image.resizable().scaledToFill().blur(radius: 24).opacity(0.45)
                     } placeholder: { Color.clear }
-                    LinearGradient(colors: [.white, .white.opacity(0.83), .white.opacity(0.12)], startPoint: .leading, endPoint: .trailing)
+                    LinearGradient(stops: [.init(color: .white, location: 0),
+                                           .init(color: .white.opacity(0.85), location: 0.67),
+                                           .init(color: .white.opacity(0.12), location: 1)],
+                                   startPoint: .leading, endPoint: .trailing)
                 }
             }.clipShape(RoundedRectangle(cornerRadius: 24))
         }.buttonStyle(.plain)
@@ -233,7 +236,7 @@ struct AuthorsView: View {
                     .foregroundStyle(Glacier.detail).font(.subheadline)
                 HStack {
                     Glyph("search", 17)
-                    TextField("搜索作者或作品", text: $query).font(.system(size: 16))
+                    TextField("搜索作者或作品", text: $query, prompt: Text("搜索作者或作品").foregroundColor(Glacier.muted)).font(.system(size: 16))
                     if !query.isEmpty { Button { query = "" } label: { Glyph("x", 16) }.accessibilityLabel("清空") }
                 }.foregroundStyle(Glacier.detail).padding(.horizontal, 16).frame(height: 44).liquid(Capsule())
                 ScrollView(.horizontal, showsIndicators: false) {

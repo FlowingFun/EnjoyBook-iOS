@@ -45,7 +45,7 @@ struct BookGrid: View {
                         Text(book.t).font(.system(size: 14, weight: .semibold)).lineLimit(1).foregroundStyle(Glacier.ink)
                         Text(book.a ?? "").font(.caption).foregroundStyle(Glacier.muted).lineLimit(1)
                         if showCategory, let sub = book.sub {
-                            Text(sub).font(.caption).foregroundStyle(Color(rgb: 0x869BB7)).lineLimit(1)
+                            Text(sub).font(.caption).foregroundStyle(Glacier.muted).lineLimit(1)
                         }
                         if let pct = store.browsing.pos[book.i]?.pct {
                             ProgressView(value: Double(pct), total: 100)

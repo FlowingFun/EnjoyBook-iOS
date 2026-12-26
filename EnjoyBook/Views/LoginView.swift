@@ -28,24 +28,24 @@ struct LoginView: View {
                 }.padding(.vertical, 5)
                 if !store.usesBundledService {
                     field("服务地址", "layers") {
-                        TextField("https://example.org/enjoy-book", text: $server).keyboardType(.URL).textContentType(.URL)
+                        TextField("服务地址", text: $server, prompt: hint("https://example.org/enjoy-book")).keyboardType(.URL).textContentType(.URL)
                     }
                 }
                 field("用户名", "user-round") {
-                    TextField(register ? "3–24 位字母、数字或下划线" : "请输入用户名", text: $name).textContentType(.username)
+                    TextField("用户名", text: $name, prompt: hint(register ? "3–24 位字母、数字或下划线" : "请输入用户名")).textContentType(.username)
                 }
                 field("密码", "lock-keyhole") {
                     Group {
-                        if reveal { TextField("请输入密码", text: $password) }
-                        else { SecureField(register ? "至少 8 位" : "请输入密码", text: $password) }
+                        if reveal { TextField("密码", text: $password, prompt: hint(register ? "至少 8 位" : "请输入密码")) }
+                        else { SecureField("密码", text: $password, prompt: hint(register ? "至少 8 位" : "请输入密码")) }
                     }.textContentType(register ? .newPassword : .password)
                     Button { reveal.toggle() } label: { Glyph(reveal ? "eye-off" : "eye") }
                         .accessibilityLabel(reveal ? "隐藏密码" : "显示密码")
                 }
                 if register {
-                    field("邀请码", "ticket") { TextField("请输入 24 位邀请码", text: $code) }
+                    field("邀请码", "ticket") { TextField("邀请码", text: $code, prompt: hint("请输入 24 位邀请码")) }
                 }
-                if let message = store.message { Text(message).font(.footnote).foregroundStyle(.red) }
+                if let message = store.message { Text(message).font(.footnote).foregroundStyle(Glacier.error) }
                 Button {
                     var credentials = ["username": name, "password": password]
                     if register { credentials["inviteCode"] = code }
@@ -77,11 +77,15 @@ struct LoginView: View {
         .onAppear { server = store.address; store.message = nil }
     }
 
+    private func hint(_ value: String) -> Text {
+        Text(value).foregroundColor(Glacier.muted)
+    }
+
     private func field<Content: View>(_ label: String, _ icon: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(label).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(rgb: 0x36485E))
             HStack(spacing: 12) {
-                Glyph(icon).foregroundStyle(Color(rgb: 0x7189A3))
+                Glyph(icon).foregroundStyle(Glacier.muted)
                 content()
             }.font(.system(size: 16)).padding(.horizontal, 16).frame(height: 50)
             .background(Glacier.ice.opacity(0.36), in: RoundedRectangle(cornerRadius: 14))
