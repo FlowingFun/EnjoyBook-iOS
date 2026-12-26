@@ -137,18 +137,20 @@ struct Chip: View {
 
 struct SearchHeader: View {
     @Environment(AccountStore.self) private var store
+    var library = false
     @FocusState private var editing: Bool
     var body: some View {
         @Bindable var model = store
+        let query = library ? $model.libraryQuery : $model.query
         HStack(spacing: 12) {
             HStack(spacing: 10) {
                 Glyph("search", 17).foregroundStyle(Glacier.muted)
-                TextField("", text: $model.query, prompt: Text("搜索书名、作者、标签").foregroundColor(Glacier.muted))
-                    .focused($editing).submitLabel(.search).font(.system(size: 16))
-                if !store.query.isEmpty {
-                    Button { store.query = "" } label: { Glyph("x", 16) }.accessibilityLabel("清空")
+                TextField("搜索", text: query, prompt: Text("搜索书名、作者、标签").foregroundColor(Glacier.muted))
+                    .focused($editing).onSubmit { editing = false }.submitLabel(.search).font(.system(size: 16))
+                if !query.wrappedValue.isEmpty {
+                    Button { query.wrappedValue = ""; editing = true } label: { Glyph("x", 16).frame(width: 32, height: 44).contentShape(Rectangle()) }.accessibilityLabel("清空")
                 }
-                if store.tab == 0 && !editing && store.query.isEmpty {
+                if !library && !editing && query.wrappedValue.isEmpty {
                     Divider().frame(height: 16)
                     Button("书库") { store.select(1) }.font(.system(size: 14, weight: .semibold)).foregroundStyle(Glacier.action)
                 }
@@ -158,6 +160,7 @@ struct SearchHeader: View {
                 if store.account == nil { Glyph("user-round", 21).frame(width: 40, height: 40).icePill(true) }
                 else { ProfileFace(size: 40) }
             }.accessibilityLabel(store.account == nil ? "登录" : "我")
-        }.glassGroup(spacing: 7).padding(.vertical, 10)
+        }.glassGroup(spacing: 7).padding(.vertical, 8)
+            .onDisappear { editing = false }
     }
 }

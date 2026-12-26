@@ -211,6 +211,7 @@ struct ReaderView: View {
             .presentationBackground(paper.background)
             .tint(paper.accent)
             .presentationCornerRadius(paper.eink ? 12 : nil)
+            .scrollIndicators(.hidden)
             .presentationDragIndicator(.hidden)
             .presentationDetents([.height(panel == .jump ? 290 : panel == .settings ? 452 : 505), .large])
             .presentationBackgroundInteraction(.disabled)

@@ -13,7 +13,7 @@ struct HomeView: View {
         ScrollView {
             if store.query.isEmpty {
                 LazyVStack(alignment: .leading, spacing: 17) {
-                    if let book = store.recent.first ?? store.catalog.books.first {
+                    if let book = store.mostRecent ?? store.catalog.books.first {
                         Recommendation(book: book)
                     }
                     HStack(spacing: 8) {
@@ -51,7 +51,9 @@ struct HomeView: View {
                 }.padding(.bottom, 20)
             } else { SearchResults() }
         }.scrollDismissesKeyboard(.immediately).refreshable { await store.connect() }
-            .safeAreaInset(edge: .top, spacing: 6) { SearchHeader() }
+            .safeAreaInset(edge: .top, spacing: 6) {
+                SearchHeader().background(Glacier.background.ignoresSafeArea(edges: .top))
+            }
             .padding(.horizontal, 18)
     }
 
@@ -170,8 +172,7 @@ struct BookRow: View {
                     Text(book.t).font(.system(size: 16, weight: .semibold)).lineLimit(2).foregroundStyle(Glacier.title)
                     Text([book.a, book.sub].compactMap { $0 }.joined(separator: "　·　")).font(.caption).lineLimit(1)
                     if let progress {
-                        ProgressView(value: Double(progress), total: 100)
-                        Text("已读 \(progress)%").font(.caption)
+                        Text("已读 \(progress)%").font(.caption.monospacedDigit()).foregroundStyle(Glacier.action)
                     } else {
                         if let summary = note ?? book.summary {
                             Text(summary).font(.system(size: 13)).lineSpacing(3).lineLimit(2)
@@ -239,14 +240,16 @@ struct AuthorsView: View {
                     TextField("搜索作者或作品", text: $query, prompt: Text("搜索作者或作品").foregroundColor(Glacier.muted)).font(.system(size: 16))
                     if !query.isEmpty { Button { query = "" } label: { Glyph("x", 16) }.accessibilityLabel("清空") }
                 }.foregroundStyle(Glacier.detail).padding(.horizontal, 16).frame(height: 44).liquid(Capsule())
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(["全部","多作名家","中国文学","外国文学","人文社科","科幻悬疑","古典与艺术"], id: \.self) { item in
-                            Chip(text: item, selected: filter == item) { filter = item }
-                        }
-                    }.glassGroup(spacing: 4).padding(.vertical, 6)
-                }.scrollClipDisabled()
-                Text("共 \(names.count) 位作者").font(.footnote).foregroundStyle(Glacier.muted)
+                CatalogMenu(selection: $filter,
+                            options: ["全部","多作名家","中国文学","外国文学","人文社科","科幻悬疑","古典与艺术"],
+                            title: "全部作者", total: names.count)
+                if names.isEmpty {
+                    ContentUnavailableView {
+                        Label("没有匹配的作者", image: "eb-search")
+                    } actions: {
+                        Button("查看全部作者") { query = ""; filter = "全部" }.padding(12).icePill(true)
+                    }
+                }
                 ForEach(names, id: \.self) { author in
                     if let books = all[author], let first = books.first {
                         NavigationLink {

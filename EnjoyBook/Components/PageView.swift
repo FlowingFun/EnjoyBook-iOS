@@ -380,7 +380,8 @@ struct PageView: UIViewRepresentable {
         guard context.coordinator.lastText !== text || view.isScrollEnabled != scroll else { return }
         context.coordinator.lastText = text
         view.isScrollEnabled = scroll
-        view.showsVerticalScrollIndicator = scroll
+        view.showsVerticalScrollIndicator = false
+        view.showsHorizontalScrollIndicator = false
         view.attributedText = text
         view.setContentOffset(.zero, animated: false)
         if scroll {
@@ -442,6 +443,8 @@ struct PlateView: UIViewRepresentable {
     }
     func makeUIView(context: Context) -> UIScrollView {
         let view = UIScrollView()
+        view.showsVerticalScrollIndicator = false
+        view.showsHorizontalScrollIndicator = false
         view.delegate = context.coordinator
         view.maximumZoomScale = 5
         view.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.toggle)))

@@ -8,7 +8,7 @@ struct LibraryView: View {
     private let categories = ["全部","中国文学","外国文学","人文社科","科幻悬疑","古典与艺术"]
 
     private var matches: [Book] {
-        let ordered = store.catalog.search(store.query, sort: sort)
+        let ordered = store.catalog.search(store.libraryQuery, sort: sort)
         guard category != "全部" || scope != "全部" else { return ordered }
         return ordered.filter { book in
             guard category == "全部" || book.cat == category else { return false }
@@ -21,49 +21,121 @@ struct LibraryView: View {
             }
         }
     }
+    private var hasOptions: Bool { sort != "推荐排序" || scope != "全部" }
+    private var narrowed: Bool { category != "全部" || hasOptions || !store.libraryQuery.isEmpty }
+
     var body: some View {
         let books = matches
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("书库").font(.system(size: 19, weight: .bold)).foregroundStyle(Glacier.ink)
+        VStack(spacing: 0) {
+            SearchHeader(library: true)
+            HStack(spacing: 0) {
+                CatalogMenu(selection: $category, options: categories, title: "全部图书", total: books.count)
+                Spacer(minLength: 4)
+                NavigationLink("榜单") { CollectionList(kind: "chart") }
+                    .frame(minWidth: 44, minHeight: 44)
+                NavigationLink("作者") { AuthorsView() }
+                    .frame(minWidth: 44, minHeight: 44)
+                options
+            }
+            .font(.system(size: 14, weight: .medium)).foregroundStyle(Glacier.detail)
+            .buttonStyle(.plain)
+            if hasOptions {
+                HStack(spacing: 8) {
+                    if scope != "全部" { filterTag(scope) { scope = "全部" } }
+                    if sort != "推荐排序" { filterTag(sort) { sort = "推荐排序" } }
                     Spacer()
-                    NavigationLink("榜单") { CollectionList(kind: "chart") }
-                    NavigationLink("作者") { AuthorsView() }
-                }.font(.system(size: 14)).foregroundStyle(Glacier.detail)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(categories, id: \.self) { item in
-                            Chip(text: item, selected: item == category) { category = item }
+                }.padding(.bottom, 6)
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: 8).id("start")
+                        if books.isEmpty {
+                            ContentUnavailableView {
+                                Label("没有匹配的图书", image: "eb-search")
+                            } actions: {
+                                if narrowed { Button("查看全部图书", action: reset).padding(12).icePill(true) }
+                            }
+                        } else {
+                            BookGrid(books: books)
                         }
-                    }
-                }.scrollClipDisabled()
-                HStack {
-                    Text("共 \(books.count) 部").foregroundStyle(Glacier.detail)
-                    Spacer()
-                    Menu {
-                        Picker("筛选", selection: $scope) {
-                            ForEach(["全部","TOP 100","绘本","外文","轻读"], id: \.self) { Text($0) }
-                        }
-                    } label: {
-                        HStack(spacing: 5) { Glyph("sliders-horizontal", 14); Text(scope == "全部" ? "筛选" : scope) }
-                            .padding(.horizontal, 12).frame(height: 34).icePill(scope != "全部")
-                    }
-                    Menu {
-                        Picker("排序", selection: $sort) {
-                            ForEach(["推荐排序","最新上架","篇幅最短"], id: \.self) { Text($0) }
-                        }
-                    } label: {
-                        HStack(spacing: 5) { Text(sort == "推荐排序" ? "排序" : sort); Glyph("chevron-down", 14) }
-                            .padding(.horizontal, 12).frame(height: 34).icePill(sort != "推荐排序")
-                    }
-                }.font(.system(size: 13))
-                if books.isEmpty { ContentUnavailableView { Label("没有匹配的图书", image: "eb-search") } }
-                BookGrid(books: books, showCategory: true)
-            }.padding(.bottom, 20)
-        }.scrollDismissesKeyboard(.immediately)
-            .safeAreaInset(edge: .top, spacing: 6) { SearchHeader() }
-            .padding(.horizontal, 18)
+                    }.padding(.bottom, 20)
+                }
+                .scrollDismissesKeyboard(.immediately)
+                .onChange(of: [category, scope, sort, store.libraryQuery]) {
+                    proxy.scrollTo("start", anchor: .top)
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+    }
+
+    private var options: some View {
+        Menu {
+            Section("筛选") {
+                Picker("筛选", selection: $scope) {
+                    ForEach(["全部","TOP 100","绘本","外文","轻读"], id: \.self) { Text($0) }
+                }.pickerStyle(.inline)
+            }
+            Section("排序") {
+                Picker("排序", selection: $sort) {
+                    ForEach(["推荐排序","最新上架","篇幅最短"], id: \.self) { Text($0) }
+                }.pickerStyle(.inline)
+            }
+            if narrowed { Button("重置书库", action: reset) }
+        } label: {
+            Glyph("sliders-horizontal", 18)
+                .foregroundStyle(hasOptions ? Glacier.action : Glacier.ink)
+                .frame(width: 34, height: 34)
+                .background(hasOptions ? Color(rgb: 0xDDEEFF) : Color.white.opacity(0.7), in: Circle())
+                .frame(width: 44, height: 44, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("筛选与排序")
+        .accessibilityValue(scope + "，" + sort)
+    }
+
+    private func filterTag(_ text: String, clear: @escaping () -> Void) -> some View {
+        Button(action: clear) {
+            HStack(spacing: 5) {
+                Text(text).font(.system(size: 13, weight: .medium))
+                Glyph("x", 13)
+            }.foregroundStyle(Glacier.action)
+                .padding(.horizontal, 12).frame(height: 30)
+                .background(Color(rgb: 0xDDEEFF), in: Capsule())
+                .padding(.vertical, 5).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("移除" + text)
+    }
+
+    private func reset() {
+        category = "全部"
+        scope = "全部"
+        sort = "推荐排序"
+        store.libraryQuery = ""
+    }
+}
+
+struct CatalogMenu: View {
+    @Binding var selection: String
+    let options: [String]
+    let title: String
+    let total: Int
+
+    var body: some View {
+        Menu {
+            Picker("分类", selection: $selection) {
+                ForEach(options, id: \.self) { Text($0 == "全部" ? title : $0).tag($0) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(selection == "全部" ? title : selection)
+                    .font(.system(size: 20, weight: .bold)).foregroundStyle(Glacier.ink)
+                Glyph("chevron-down", 15)
+                Text("\(total)").font(.system(size: 14).monospacedDigit()).foregroundStyle(Glacier.muted)
+            }.lineLimit(1).minimumScaleFactor(0.82).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("分类，" + (selection == "全部" ? title : selection))
+        .accessibilityValue("\(total)")
     }
 }
 
@@ -94,7 +166,7 @@ struct ShelfView: View {
                             .font(.system(size: 14, weight: .semibold)).foregroundStyle(Glacier.body)
                     }
                 }
-            }.padding(.vertical, 22)
+            }.frame(minHeight: 44).padding(.vertical, 8)
             if books.isEmpty {
                 ContentUnavailableView {
                     Label(store.shelfRecent ? "暂无阅读记录" : "书架还是空的", image: "eb-book-open")
@@ -119,8 +191,10 @@ struct ShelfView: View {
                     store.change { $0.shelf.removeAll { selected.contains($0) } }
                     choosing = false
                 }.disabled(selected.isEmpty).padding(14).icePill(true)
-            } else { BookGrid(books: books) }
-        }.padding(.horizontal, 22)
+            } else { BookGrid(books: books).padding(.bottom, 20) }
+        }
+        .padding(.horizontal, 18)
+        .onDisappear { choosing = false; selected.removeAll() }
     }
 }
 
@@ -180,7 +254,7 @@ struct SearchResults: View {
             HStack {
                 Button { store.query = "" } label: { HStack { Glyph("arrow-left", 16); Text("返回") } }
                 Spacer()
-                Button("浏览书库") { store.select(1) }
+                Button("浏览书库") { store.libraryQuery = store.query; store.select(1) }
             }.font(.system(size: 14)).foregroundStyle(Glacier.detail)
             Text("搜索结果").font(.system(size: 25, weight: .bold)).foregroundStyle(Glacier.title)
             Text("“\(store.query)”　·　共 \(books.count) 项匹配").font(.footnote).foregroundStyle(Glacier.detail)

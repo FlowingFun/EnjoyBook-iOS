@@ -51,7 +51,7 @@ struct SettingsView: View {
                 .buttonStyle(.plain).padding(18).frame(maxWidth: 720)
             }
         }
-        .sheet(isPresented: $avatar) { AvatarPanel().preferredColorScheme(.light) }
+        .sheet(isPresented: $avatar) { AvatarPanel().scrollIndicators(.hidden).preferredColorScheme(.light) }
         .onChange(of: store.account?.uid) { invite = "" }
     }
 

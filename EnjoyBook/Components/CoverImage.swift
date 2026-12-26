@@ -29,28 +29,33 @@ struct BookGrid: View {
     @Environment(\.horizontalSizeClass) private var width
     let books: [Book]
     var compact = false
-    var showCategory = false
     private var columns: [GridItem] {
         if width == .regular { return [GridItem(.adaptive(minimum: 108, maximum: 150), spacing: 16, alignment: .top)] }
         return Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: compact ? 4 : 3)
     }
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 24) {
+        LazyVGrid(columns: columns, spacing: 21) {
             ForEach(books) { book in
                 NavigationLink {
                     BookDetail(book: book)
                 } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        CoverImage(book: book).padding(.bottom, 4)
-                        Text(book.t).font(.system(size: 14, weight: .semibold)).lineLimit(1).foregroundStyle(Glacier.ink)
-                        Text(book.a ?? "").font(.caption).foregroundStyle(Glacier.muted).lineLimit(1)
-                        if showCategory, let sub = book.sub {
-                            Text(sub).font(.caption).foregroundStyle(Glacier.muted).lineLimit(1)
-                        }
-                        if let pct = store.browsing.pos[book.i]?.pct {
-                            ProgressView(value: Double(pct), total: 100)
-                        }
+                    VStack(alignment: .leading, spacing: 4) {
+                        CoverImage(book: book).padding(.bottom, 5)
+                        Text(book.t).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                            .foregroundStyle(Glacier.ink)
+                        HStack(spacing: 4) {
+                            Text(book.a ?? book.sub ?? "佚名").lineLimit(1)
+                            if let pct = store.browsing.pos[book.i]?.pct, pct > 0 {
+                                Spacer(minLength: 0)
+                                Text(pct >= 100 ? "读完" : "\(pct)%")
+                                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                    .fixedSize().foregroundStyle(Glacier.action)
+                                    .accessibilityLabel("已读百分之\(pct)")
+                            }
+                        }.font(.caption).foregroundStyle(Glacier.muted)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }.buttonStyle(.plain)
                 .contextMenu {
                     Button("阅读") { store.open(book) }
@@ -158,7 +163,7 @@ struct CachedCover<Content: View, Placeholder: View>: View {
             if let image { content(Image(uiImage: image)) }
             else { placeholder() }
         }
-        .onDisappear { loaded = nil }
+        .onDisappear { if loaded != nil { loaded = nil } }
         .task(id: url) {
             guard let url, image == nil else { return }
             // Skip cells already off screen during a fast fling.

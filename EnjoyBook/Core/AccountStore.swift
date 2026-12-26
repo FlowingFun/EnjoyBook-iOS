@@ -16,11 +16,13 @@ final class AccountStore {
         ? UserDefaults.standard.string(forKey: "server") ?? "" : AccountStore.bundledAddress
     var tab = 0
     var query = ""
+    var libraryQuery = ""
+    private(set) var navigationSession = UUID()
     var shelfRecent = false
 
     func select(_ index: Int) {
         if index >= 2 && account == nil { login = true; return }
-        query = ""
+        guard index != tab else { return }
         tab = index
     }
     private(set) var client: APIClient?
@@ -52,6 +54,12 @@ final class AccountStore {
             let day = calendar.date(byAdding: .day, value: index - offset, to: now) ?? now
             return days[date.string(from: day)] ?? 0
         }
+    }
+
+    var mostRecent: Book? {
+        let entries = browsing.pos
+        return entries.lazy.filter { self.catalog.byID[$0.key] != nil }
+            .max { ($0.value.at ?? 0) < ($1.value.at ?? 0) }.flatMap { book($0.key) }
     }
 
     var recent: [Book] {
@@ -89,7 +97,10 @@ final class AccountStore {
                 }.value
             } else { pending = nil }
             let changed = user?.uid != account?.uid || api.origin != client?.origin
-            if changed { reading = nil }
+            if changed {
+                reading = nil
+                resetNavigation()
+            }
             client = api
             address = api.site.absoluteString
             if !usesBundledService { UserDefaults.standard.set(address, forKey: "server") }
@@ -127,8 +138,16 @@ final class AccountStore {
         login = true
     }
 
+    private func resetNavigation() {
+        navigationSession = UUID()
+        query = ""
+        libraryQuery = ""
+        shelfRecent = false
+    }
+
     private func reset() {
         timer?.cancel()
+        resetNavigation()
         tab = 0
         account = nil
         reading = nil

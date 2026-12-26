@@ -34,7 +34,7 @@ struct AvailableUpdate: Equatable, Sendable {
 
 enum AppUpdateChecker {
     static var currentVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.7"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.8"
     }
 
     static func check(site: URL) async throws -> AvailableUpdate? {

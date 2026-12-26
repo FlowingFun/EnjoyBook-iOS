@@ -30,7 +30,16 @@ extension AccountStore {
             state.notes = [Mark(ch: 0, r: 0.45, i: "1", heading: "第一章　清晨的海岸",
                                 text: "记下这段清晨的光。", quote: "远处传来轮船低低的汽笛声。")]
         }
-        if page == "library" || page == "filtered" { tab = 1 }
+        if page == "library" || page == "filtered" || page == "navigation" {
+            tab = 1
+            state.pos["1"] = Mark(ch: 0, r: 0.75, pct: 75, at: 1)
+            state.pos["2"] = Mark(ch: 0, r: 0, pct: 0, at: 2)
+            state.pos["3"] = Mark(ch: 0, r: 1, pct: 100, at: 3)
+        }
+        if page == "navigation" {
+            account = Account(uid: 1, name: "读者", role: "reader", rev: 0, state: state)
+            state.shelf = ["1","2","3"]
+        }
         if ["profile", "shelf", "selection", "avatar", "admin"].contains(page) {
             account = Account(uid: 1, name: "读者", role: page == "admin" ? "admin" : "reader", rev: 0, state: state)
             state.shelf = ["1","2","3"]
@@ -38,7 +47,7 @@ extension AccountStore {
         }
         if page == "login" || page == "register" { login = true }
         if page == "search" { query = "第1册" }
-        if page == "empty" { tab = 1; query = "没有结果" }
+        if page == "empty" { tab = 1; libraryQuery = "没有结果" }
         if page == "recent" || page == "recentFilled" { tab = 2; shelfRecent = true }
         if page.hasPrefix("read") {
             client = try? APIClient("https://example.org")
@@ -52,6 +61,61 @@ sed -i '' 's/@State private var category = "全部"/@State private var category 
 sed -i '' 's/@State private var choosing = false/@State private var choosing = ProcessInfo.processInfo.environment["SCREEN"] == "selection"/' EnjoyBook/Views/LibraryView.swift
 sed -i '' 's/@State private var avatar = false/@State private var avatar = ProcessInfo.processInfo.environment["SCREEN"] == "avatar"/' EnjoyBook/Views/SettingsView.swift
 sed -i '' 's/await load(request)/await sampleChapter()/;s/try await ChapterSource.fetch(index, book: book, api: api, initial: initial)/try await Self.sampleSource(index)/' EnjoyBook/Views/ReaderView.swift
+# Synthetic, high-contrast covers test whether text bleeds through the dock.
+sed -i '' '/^        \.aspectRatio(0.71, contentMode: .fit)/a\
+        .overlay { if ProcessInfo.processInfo.environment["SCREEN"] == "navigation" { PreviewJacket(book: book) } }' EnjoyBook/Components/CoverImage.swift
+cat >> EnjoyBook/Components/CoverImage.swift <<'SWIFT'
+
+private struct PreviewJacket: View {
+    let book: Book
+    var body: some View {
+        let index = (Int(book.i) ?? 0) - 1
+        let colors = [0x273350,0xAA3F2B,0x344E44,0x633045,0x1888AC,0xB17730]
+        let color = Color(rgb: colors[index % 6])
+        ZStack {
+            color
+            Circle().fill(.white.opacity(0.20)).offset(x: 20, y: 40)
+            VStack(spacing: 8) {
+                Text("阅读样本").font(.system(size: 17, weight: .bold, design: .serif))
+                Text(String(format: "%02d", index + 1)).font(.system(size: 32, weight: .black, design: .serif))
+                Spacer()
+                Text("示例作者").font(.caption2)
+            }.foregroundStyle(.white).padding(.vertical, 16)
+        }
+    }
+}
+SWIFT
+
+# Track state identity across a sequence of tab switches, including the first return.
+sed -i '' '/^struct LibraryView: View {/a\
+    @State private var probe = UUID()
+/^            SearchHeader(library: true)/a\
+                .onAppear { GalleryNavigation.visit(probe) }' EnjoyBook/Views/LibraryView.swift
+cat >> EnjoyBook/Views/MainTabView.swift <<'SWIFT'
+
+@MainActor enum GalleryNavigation {
+    static var initial: UUID?
+    static var visits = 0
+    static func visit(_ id: UUID) {
+        guard ProcessInfo.processInfo.environment["SCREEN"] == "navigation" else { return }
+        if let initial { precondition(id == initial, "Tab switch rebuilt library state") }
+        initial = id
+        visits += 1
+    }
+    static func exercise(_ store: AccountStore) async {
+        for _ in 0..<100 where initial == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        precondition(initial != nil)
+        store.libraryQuery = "阅读样本"
+        for tab in [0, 2, 3, 1, 0, 1] {
+            store.select(tab)
+            try? await Task.sleep(for: .milliseconds(500))
+            precondition(store.tab == tab && store.libraryQuery == "阅读样本" && store.query.isEmpty)
+        }
+        store.libraryQuery = ""
+        precondition(visits >= 2, "Library did not reappear")
+    }
+}
+SWIFT
 # An animatable probe in the simulator copy checks actual interpolated values,
 # not just the final destination. The shipping executable has no recorder.
 sed -i '' '/\.offset(x: position(leaf))/a\
@@ -288,15 +352,17 @@ import UIKit
                         default: NotesView()
                         }
                     }
-                }.environment(store).tint(Glacier.action).preferredColorScheme(.light)
+                }.environment(store).scrollIndicators(.hidden).tint(Glacier.action).preferredColorScheme(.light)
                     .task {
                         store.preview(page)
+                        if page == "navigation" { await GalleryNavigation.exercise(store) }
                         if !page.hasPrefix("read") { await galleryReady() }
                     }
             } else {
                 MainTabView().environment(store).tint(Glacier.action).preferredColorScheme(.light)
                     .task {
                         store.preview(page)
+                        if page == "navigation" { await GalleryNavigation.exercise(store) }
                         if !page.hasPrefix("read") { await galleryReady() }
                     }
             }
@@ -315,7 +381,7 @@ ready="$container/Documents/ready"
 failures=0
 inkPages="readInk readInkNext readInkMenu readInkSettings readArt readInkArt"
 boundaryPages="readNightTheme readNightLive readDeepPatterns readDeepType readTurn readWarm readBack readNightNotes readDeepTOC readNightJump readDeepEditor readNightFailure"
-libraryPages="launch rank rankFilled avatar selection admin home library filtered profile login register shelf recent recentFilled search empty detail topics charts collection authors notes notesFilled connectionError syncError"
+libraryPages="launch rank rankFilled avatar selection admin home library navigation filtered profile login register shelf recent recentFilled search empty detail topics charts collection authors notes notesFilled connectionError syncError"
 readerPages="read read2 readMenu readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
 case "${GALLERY_SUITE:-all}" in
     library) pages="$libraryPages" ;;
@@ -325,6 +391,7 @@ esac
 if [[ "${GITHUB_REF_NAME:-}" == codex/ios-eink ]]; then pages="read $inkPages"; fi
 if [[ "${GITHUB_REF_NAME:-}" == codex/ios-smooth* ]]; then pages="read readTurn readWarm readInk home library"; fi
 if [[ "${GITHUB_REF_NAME:-}" == codex/ios-boundaries* ]]; then pages="$boundaryPages"; fi
+if [[ "${GITHUB_REF_NAME:-}" == codex/ios-navigation* ]]; then pages="library navigation filtered home shelf profile empty syncError authors"; fi
 for page in $pages; do
     rm -f "$ready"
     SIMCTL_CHILD_SCREEN="$page" xcrun simctl launch --terminate-running-process "$udid" app.enjoybook.ios
