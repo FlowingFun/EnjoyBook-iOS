@@ -25,10 +25,10 @@ assert "NavigationLink { RecentReadingView() }" in views["LibraryView"]
 # A tap must not allocate another material or animate the label subtree.
 glass = views["Glacier"]
 press = glass.split("struct GlacierPressStyle:", 1)[1].split("extension ButtonStyle", 1)[0]
-assert ".glassEffect(" not in press and ".animation(motion) { label in" in press
+assert ".glassEffect(" not in press and ".transition(" not in press
 assert "kind == .surface && !still && !opaque && !ink" in press
 assert "glass.interactive(interactive && enabled && !still)" in glass
-assert "highlight && kind != .surface" in glass
+assert ".opacity(highlight ? 1 : 0)" in glass
 assert "configuration.isPressed && enabled" in glass
 assert "down && !opaque && !ink" in glass
 assert "still || ink || native ? nil" in glass

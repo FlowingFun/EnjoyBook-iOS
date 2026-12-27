@@ -61,15 +61,27 @@ enum CoverFixture {
 
 extension EnvironmentValues { @Entry var forcedPress = false }
 
+@MainActor @Observable final class Contact {
+    static let shared = Contact()
+    var down = false
+}
+struct IsolatedButton: View {
+    var body: some View {
+        Button {} label: { Glyph("book-open", 22).frame(width: 46, height: 44) }
+            .buttonStyle(.glacier)
+            .environment(\.forcedPress, Contact.shared.down)
+    }
+}
 @main struct MotionGallery: App {
     @State private var store = AccountStore()
     @State private var started = false
+    @State private var isolated = false
     @State private var held: Bool?
     var body: some Scene {
         WindowGroup {
             MainTabView().environment(store).preferredColorScheme(.light)
                 .overlay {
-                    if let held {
+                    if isolated { IsolatedButton() } else if let held {
                         Button {} label: { Glyph("book-open", 22).frame(width: 46, height: 44) }
                             .buttonStyle(.glacier)
                             .environment(\.forcedPress, held)
@@ -115,6 +127,15 @@ extension EnvironmentValues { @Entry var forcedPress = false }
         }
         probe.end("press")
         held = nil
+        isolated = true
+        try? await Task.sleep(for: .milliseconds(500))
+        await probe.begin()
+        for n in 0..<60 {
+            Contact.shared.down = n.isMultiple(of: 2)
+            try? await Task.sleep(for: .milliseconds(85))
+        }
+        probe.end("isolated")
+        isolated = false
         try? await Task.sleep(for: .milliseconds(500))
         await probe.begin()
         for tab in [1, 2, 3, 0, 2, 1, 3, 1, 0, 2, 3, 1] {

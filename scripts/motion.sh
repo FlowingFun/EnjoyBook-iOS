@@ -93,7 +93,7 @@ import json, pathlib, sys, math
 for variant in ['base','candidate']:
     rows=[json.loads(f.read_text()) for f in pathlib.Path(sys.argv[1]).glob(variant+'*.json')]
     print('motion', variant, 'scrollDrift', [r['scrollDrift'] for r in rows])
-    for key in ['press','tabs','grid','pages']:
+    for key in ['press','isolated','tabs','grid','pages']:
         times=sorted(x for row in rows for x in row[key])
         print('motion',variant,key,'samples',len(times),'p95',round(times[math.ceil(len(times)*.95)-1],2),
               'max',round(max(times),2),'over25ms',sum(t>25 for t in times),'over50ms',sum(t>50 for t in times))
