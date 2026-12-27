@@ -16,6 +16,9 @@ for version in base candidate; do
     git archive "$ref" EnjoyBook EnjoyBook.xcodeproj | tar -x -C "$out/$version"
     cd "$out/$version"
     cp "$src/Tests/Motion.swift" EnjoyBook/EnjoyBookApp.swift
+    sed -i '' 's/let down = configuration.isPressed/let down = (configuration.isPressed || forcedPress)/; /struct GlacierPressStyle: ButtonStyle {/a\
+    @Environment(\.forcedPress) private var forcedPress
+' EnjoyBook/Components/Glacier.swift
     sed -i '' 's/URLSession.shared.data(from: url)/CoverFixture.fetch(url)/' EnjoyBook/Components/CoverImage.swift
     sed -i '' 's/try await client.fetch("state", method: "PUT", body: body)/Revision(rev: base.rev + 1)/' EnjoyBook/Core/AccountStore.swift
     cat >> EnjoyBook/Core/AccountStore.swift <<'SWIFT'
@@ -74,7 +77,7 @@ for round in base1 candidate1 candidate2 base2; do
     xcrun simctl install "$udid" "$out/$version/DerivedData/Build/Products/Release-iphonesimulator/EnjoyBook.app"
     container=$(xcrun simctl get_app_container "$udid" app.enjoybook.motion data)
     xcrun simctl launch "$udid" app.enjoybook.motion
-    for attempt in {1..72}; do
+    for attempt in {1..120}; do
         if test -f "$container/Documents/motion.json"; then break; fi
         sleep 1
     done
@@ -86,7 +89,7 @@ import json, pathlib, sys, math
 for variant in ['base','candidate']:
     rows=[json.loads(f.read_text()) for f in pathlib.Path(sys.argv[1]).glob(variant+'*.json')]
     print('motion', variant, 'scrollDrift', [r['scrollDrift'] for r in rows])
-    for key in ['tabs','grid','pages']:
+    for key in ['press','tabs','grid','pages']:
         times=sorted(x for row in rows for x in row[key])
         print('motion',variant,key,'samples',len(times),'p95',round(times[math.ceil(len(times)*.95)-1],2),
               'max',round(max(times),2),'over25ms',sum(t>25 for t in times),'over50ms',sum(t>50 for t in times))
