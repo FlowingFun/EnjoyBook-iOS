@@ -22,14 +22,16 @@ print("Sheet controls, hidden drag indicators and flash-free e-ink verified")
 assert "shelfRecent" not in source
 assert views["SettingsView"].count("NavigationLink { RecentReadingView() }") == 2
 assert "NavigationLink { RecentReadingView() }" in views["LibraryView"]
-# Only the existing material or a bare control can respond with a glass lens.
+# A tap must not allocate another material or animate the label subtree.
 glass = views["Glacier"]
-assert "highlight && kind == .control && !still" in glass
+press = glass.split("struct GlacierPressStyle:", 1)[1].split("extension ButtonStyle", 1)[0]
+assert ".glassEffect(" not in press and ".animation(motion) { label in" in press
+assert "kind == .surface && !still && !opaque && !ink" in press
 assert "glass.interactive(interactive && enabled && !still)" in glass
 assert "highlight && kind != .surface" in glass
 assert "configuration.isPressed && enabled" in glass
 assert "down && !opaque && !ink" in glass
-assert "still || ink ? nil" in glass
+assert "still || ink || native ? nil" in glass
 assert ".buttonStyle(.plain)" not in source
 assert '.buttonStyle(.glacierSurface)' in views["HomeView"]
 assert reader.count(r'.environment(\.inkButtons, paper.eink)') == 2

@@ -69,33 +69,36 @@ struct GlacierPressStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let down = configuration.isPressed && enabled
-        let moving = down && !still && !ink
-        let highlight = down && !opaque && !ink
+        // Native interactive material already tracks contact and release.
+        // Never run a second spring over it, or allocate a blur for a tap.
+        let native: Bool
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) {
+            native = kind == .surface && !still && !opaque && !ink
+        } else { native = false }
+        #else
+        native = false
+        #endif
+        let moving = down && !still && !ink && !native
+        let highlight = down && !opaque && !ink && !native
         let card = kind == .card
-        let outline = RoundedRectangle(cornerRadius: card ? 16 : 24, style: .continuous)
-        configuration.label
+        let motion: Animation? = still || ink || native ? nil :
+            .spring(duration: down ? 0.12 : 0.23, bounce: down || card ? 0 : 0.10)
+        // Scope the animation to the transform. Label changes (covers, text,
+        // selection) and navigation must never inherit this transaction.
+        return configuration.label
             .environment(\.surfacePressed, highlight && kind == .surface)
-            .background {
-                // Bare icons get a lens only during contact. Large grids and
-                // existing glass surfaces never acquire another material.
-                #if compiler(>=6.2)
-                if #available(iOS 26, *), highlight && kind == .control && !still {
-                    Color.clear.glassEffect(.clear.interactive(), in: outline)
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                }
-                #endif
-            }
             .overlay {
                 if highlight && kind != .surface {
-                    PressReflection(shape: outline)
-                        .transition(.opacity)
+                    PressReflection(shape: RoundedRectangle(cornerRadius: card ? 16 : 24, style: .continuous))
+                        .transition(still ? .identity : .opacity.animation(.easeOut(duration: 0.10)))
                 }
             }
             .opacity(down && (opaque || ink) ? 0.68 : 1)
-            .scaleEffect(x: moving ? (card ? 0.986 : 0.97) : 1,
-                         y: moving ? (card ? 0.986 : 0.95) : 1)
-            .animation(still || ink ? nil : (down ? .easeOut(duration: 0.075) : .spring(duration: 0.26, bounce: 0.18)),
-                       value: down)
+            .animation(motion) { label in
+                label.scaleEffect(x: moving ? (card ? 0.989 : 0.974) : 1,
+                                  y: moving ? (card ? 0.989 : 0.962) : 1)
+            }
     }
 }
 
