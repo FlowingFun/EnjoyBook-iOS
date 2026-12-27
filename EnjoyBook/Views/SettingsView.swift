@@ -207,7 +207,7 @@ private struct InvitationManager: View {
                 }
                 ForEach(visible) { item in record(item) }
             }
-            .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 96).frame(maxWidth: 720)
+            .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 18).frame(maxWidth: 720)
         }
         .foregroundStyle(Glacier.ink)
         .background(Glacier.background.ignoresSafeArea())

@@ -13,7 +13,8 @@ struct MainTabView: View {
             }
             TabRoots()
                 .id(store.navigationSession)
-                .safeAreaInset(edge: .bottom, spacing: 0) { BookDock() }
+            // Reserve the actual dock height even when a pushed destination resets safe-area insets.
+            BookDock().fixedSize(horizontal: false, vertical: true)
         }
         .background(Glacier.background.ignoresSafeArea())
         .scrollIndicators(.hidden)

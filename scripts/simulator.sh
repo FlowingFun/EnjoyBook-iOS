@@ -25,7 +25,11 @@ extension AccountStore {
                            subtitle: "阅读样本与多行说明排版预览，了解不同的故事与风景。", items: rows)
         }
         let chart = CollectionInfo(slug: "top100", title: "总榜", kind: "chart", subtitle: "示例榜单", items: rows)
-        catalog = Catalog(books: books, collections: [chart] + topics)
+        let charts = (1...10).map { i in
+            CollectionInfo(slug: "chart-\(i)", title: i == 10 ? "最近上架" : "榜单样本 \(i)", kind: "chart",
+                           subtitle: "示例榜单说明", items: rows)
+        }
+        catalog = Catalog(books: books, collections: [chart] + charts + topics)
         if page == "connectionError" {
             catalog = Catalog(books: [], collections: nil)
             message = "暂时无法连接书库，请稍后重试"
@@ -36,6 +40,14 @@ extension AccountStore {
             state.pos["1"] = Mark(ch: 0, r: 0.45, pct: 45, at: 1)
             state.notes = [Mark(ch: 0, r: 0.45, i: "1", heading: "第一章　清晨的海岸",
                                 text: "记下这段清晨的光。", quote: "远处传来轮船低低的汽笛声。")]
+        }
+        if ["recentFilled", "notesFilled"].contains(page) {
+            for book in books {
+                state.pos[book.i] = Mark(ch: 0, r: 0.45, pct: 45, at: 1)
+                if book.i != "1" {
+                    state.notes.append(Mark(ch: 0, r: 0.45, i: book.i, heading: "第一章", text: "阅读笔记样本"))
+                }
+            }
         }
         if page == "library" || page == "filtered" || page == "navigation" {
             if page == "filtered" { libraryCategory = "中国文学" }
@@ -387,46 +399,77 @@ extension ReaderView {
     }
 }
 SWIFT
+# Push gallery destinations through the same stack and dock as the shipping app.
+sed -i '' '/^            root(0, current)/s/HomeView()/GalleryHome()/' EnjoyBook/Views/MainTabView.swift
+cat >> EnjoyBook/Views/MainTabView.swift <<'SWIFT'
+
+private struct GalleryHome: View {
+    @Environment(AccountStore.self) private var store
+    @State private var pushed = false
+    private let page = (ProcessInfo.processInfo.environment["SCREEN"] ?? "").replacingOccurrences(of: "Bottom", with: "")
+    var body: some View {
+        HomeView()
+            .navigationDestination(isPresented: $pushed) {
+                if let book = store.catalog.books.first {
+                    switch page {
+                    case "categories": CategoryList()
+                    case "categoryBooks": CategoryBooks(category: "中国文学")
+                    case "categoryAll": CategoryBooks(category: "全部")
+                    case "detail": BookDetail(book: book)
+                    case "topics": CollectionList(kind: "topic")
+                    case "charts": CollectionList(kind: "chart")
+                    case "collection": CollectionPage(list: store.catalog.collections![0])
+                    case "authors": AuthorsView()
+                    case "rank", "rankFilled": ReadingRankView()
+                    case "recent", "recentFilled": RecentReadingView()
+                    default: NotesView()
+                    }
+                }
+            }
+            .task {
+                if ["categories","categoryBooks","categoryAll","detail","topics","charts","collection","authors","notes","rank","notesFilled","rankFilled","recent","recentFilled"].contains(page) {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    pushed = true
+                }
+            }
+    }
+}
+SWIFT
 sed -n '/^private struct LaunchView:/,$p' EnjoyBook/EnjoyBookApp.swift > launch.swift
 cat > EnjoyBook/EnjoyBookApp.swift <<'SWIFT'
 import SwiftUI
 import UIKit
+@MainActor private func scrollToEnd(_ view: UIView) -> Bool {
+    guard !view.isHidden, view.alpha > 0 else { return false }
+    if let scroll = view as? UIScrollView, scroll.bounds.height > 200,
+       scroll.contentSize.height > scroll.bounds.height {
+        let end = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
+        scroll.setContentOffset(CGPoint(x: 0, y: end), animated: false)
+        return true
+    }
+    return view.subviews.contains { scrollToEnd($0) }
+}
 @MainActor func galleryReady() async {
     // Let the initial layout, cover and sheet transitions finish before capturing.
     try? await Task.sleep(for: .seconds(2))
     guard !Task.isCancelled else { return }
+    if ProcessInfo.processInfo.environment["SCREEN"]?.hasSuffix("Bottom") == true {
+        guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.keyWindow else { return }
+        // Let lazy grids refine their estimated heights after jumping to the last row.
+        for _ in 0..<3 {
+            guard scrollToEnd(window) else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
     try? Data("ready".utf8).write(to: URL.documentsDirectory.appending(path: "ready"))
 }
 @main struct Gallery: App {
     @State private var store = AccountStore()
     var body: some Scene {
         WindowGroup {
-            let page = ProcessInfo.processInfo.environment["SCREEN"] ?? "home"
+            let page = (ProcessInfo.processInfo.environment["SCREEN"] ?? "home").replacingOccurrences(of: "Bottom", with: "")
             if page == "launch" {
                 LaunchView().ignoresSafeArea().task { await galleryReady() }
-            } else if ["categories","categoryBooks","categoryAll","detail","topics","charts","collection","authors","notes","rank","notesFilled","rankFilled","recent","recentFilled"].contains(page) {
-                NavigationStack {
-                    if let book = store.catalog.books.first {
-                        switch page {
-                        case "categories": CategoryList()
-                        case "categoryBooks": CategoryBooks(category: "中国文学")
-                        case "categoryAll": CategoryBooks(category: "全部")
-                        case "detail": BookDetail(book: book)
-                        case "topics": CollectionList(kind: "topic")
-                        case "charts": CollectionList(kind: "chart")
-                        case "collection": CollectionPage(list: store.catalog.collections![0])
-                        case "authors": AuthorsView()
-                        case "rank", "rankFilled": ReadingRankView()
-                        case "recent", "recentFilled": RecentReadingView()
-                        default: NotesView()
-                        }
-                    }
-                }.environment(store).scrollIndicators(.hidden).tint(Glacier.action).preferredColorScheme(.light)
-                    .task {
-                        store.preview(page)
-                        if page == "navigation" { await GalleryNavigation.exercise(store) }
-                        if !page.hasPrefix("read") { await galleryReady() }
-                    }
             } else {
                 MainTabView().environment(store).tint(Glacier.action).preferredColorScheme(.light)
                     .task {
@@ -450,7 +493,7 @@ ready="$container/Documents/ready"
 failures=0
 inkPages="readInk readInkNext readInkMenu readInkSettings readArt readInkArt"
 boundaryPages="readNightTheme readNightLive readDeepPatterns readDeepType readTurn readWarm readBack readNightNotes readDeepTOC readNightJump readDeepEditor readNightFailure"
-libraryPages="home homeHeld categories categoryBooks categoryAll admin adminOpen adminCode adminClosed adminRevoke selection shelf detail homeMiddle homeLast launch rank rankFilled avatar library navigation filtered profile login register recent recentFilled search empty topics charts collection authors notes notesFilled connectionError syncError"
+libraryPages="chartsBottom collectionBottom homeBottom libraryBottom shelfBottom adminBottom categoryAllBottom recentFilledBottom notesFilledBottom topicsBottom home homeHeld categories categoryBooks categoryAll admin adminOpen adminCode adminClosed adminRevoke selection shelf detail homeMiddle homeLast launch rank rankFilled avatar library navigation filtered profile login register recent recentFilled search empty topics charts collection authors notes notesFilled connectionError syncError"
 readerPages="read read2 readMenu readMenuHeld readInkHeld readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
 case "${GALLERY_SUITE:-all}" in
     library) pages="$libraryPages" ;;
