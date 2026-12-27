@@ -83,22 +83,20 @@ struct GlacierPressStyle: ButtonStyle {
         let highlight = down && !opaque && !ink && !native
         let card = kind == .card
         let motion: Animation? = still || ink || native ? nil :
-            .spring(duration: down ? 0.12 : 0.23, bounce: down || card ? 0 : 0.10)
-        // Scope the animation to the transform. Label changes (covers, text,
-        // selection) and navigation must never inherit this transaction.
+            (down ? .easeOut(duration: 0.075) : .spring(duration: 0.21, bounce: card ? 0 : 0.09))
+        // Keep the reflection mounted. Interrupting a spring only changes
+        // opacity and scale, never the number of layers in the label.
         return configuration.label
             .environment(\.surfacePressed, highlight && kind == .surface)
             .overlay {
-                if highlight && kind != .surface {
+                if kind != .surface {
                     PressReflection(shape: RoundedRectangle(cornerRadius: card ? 16 : 24, style: .continuous))
-                        .transition(still ? .identity : .opacity.animation(.easeOut(duration: 0.10)))
+                        .opacity(highlight ? 1 : 0)
                 }
             }
             .opacity(down && (opaque || ink) ? 0.68 : 1)
-            .animation(motion) { label in
-                label.scaleEffect(x: moving ? (card ? 0.989 : 0.974) : 1,
-                                  y: moving ? (card ? 0.989 : 0.962) : 1)
-            }
+            .scaleEffect(moving ? (card ? 0.989 : 0.968) : 1)
+            .animation(motion, value: down)
     }
 }
 
