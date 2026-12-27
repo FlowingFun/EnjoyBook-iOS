@@ -356,11 +356,7 @@ struct AuthorsView: View {
             LazyVStack(alignment: .leading, spacing: 12) {
                 Text("共 \(all.count) 位作者，收录 \(store.catalog.books.count) 部可读作品")
                     .foregroundStyle(Glacier.detail).font(.subheadline)
-                HStack {
-                    Glyph("search", 17)
-                    TextField("搜索作者或作品", text: $query, prompt: Text("搜索作者或作品").foregroundColor(Glacier.muted)).font(.system(size: 16))
-                    if !query.isEmpty { Button { query = "" } label: { Glyph("x", 16).frame(width: 40, height: 44).contentShape(Rectangle()) }.accessibilityLabel("清空") }
-                }.foregroundStyle(Glacier.detail).padding(.horizontal, 16).frame(height: 44).liquid(Capsule())
+                CatalogSearchField(prompt: "搜索作者或作品", query: $query)
                 CatalogMenu(selection: $filter,
                             options: ["全部","多作名家","中国文学","外国文学","人文社科","科幻悬疑","古典与艺术"],
                             title: "全部作者", total: names.count)

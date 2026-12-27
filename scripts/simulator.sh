@@ -96,6 +96,11 @@ s = s[:a] + """    private func request(_ path: String = "invites", id: Int? = n
             return InviteRecord(id: 8-i, tail: i == 3 ? nil : "ABCD", created: created, expires: created+604800,
                                 status: status, changed: created+3600)
         }
+        if screen == "adminOpenBottom" {
+            records = (1...16).map { i in
+                InviteRecord(id: i, tail: "ABCD", created: start, expires: start + 604800, status: "used", changed: start+3600)
+            }
+        }
         loaded = true
         if screen == "adminCode" { codes[8] = "DEMO-ONLY-1234-5678-ABCD" }
         if screen == "adminClosed" { expanded = false }
@@ -106,7 +111,7 @@ s=s.replace("    private func metric(", """    @State private var showSampleInvi
     private func metric(""",1)
 s=s.replace("        .sheet(isPresented: $avatar)", """        .navigationDestination(isPresented: $showSampleInvites) { InvitationManager(codes: $inviteCodes) }
         .task {
-            if let page = ProcessInfo.processInfo.environment["SCREEN"], page.hasPrefix("admin"), page != "admin" {
+            if let page = ProcessInfo.processInfo.environment["SCREEN"], page.hasPrefix("admin"), page != "admin", page != "adminBottom" {
                 try? await Task.sleep(for: .milliseconds(200))
                 showSampleInvites = true
             }
@@ -493,7 +498,7 @@ ready="$container/Documents/ready"
 failures=0
 inkPages="readInk readInkNext readInkMenu readInkSettings readArt readInkArt"
 boundaryPages="readNightTheme readNightLive readDeepPatterns readDeepType readTurn readWarm readBack readNightNotes readDeepTOC readNightJump readDeepEditor readNightFailure"
-libraryPages="chartsBottom collectionBottom homeBottom libraryBottom shelfBottom adminBottom categoryAllBottom recentFilledBottom notesFilledBottom topicsBottom home homeHeld categories categoryBooks categoryAll admin adminOpen adminCode adminClosed adminRevoke selection shelf detail homeMiddle homeLast launch rank rankFilled avatar library navigation filtered profile login register recent recentFilled search empty topics charts collection authors notes notesFilled connectionError syncError"
+libraryPages="chartsBottom collectionBottom homeBottom libraryBottom shelfBottom adminBottom adminOpenBottom categoryAllBottom recentFilledBottom notesFilledBottom topicsBottom home homeHeld categories categoryBooks categoryAll admin adminOpen adminCode adminClosed adminRevoke selection shelf detail homeMiddle homeLast launch rank rankFilled avatar library navigation filtered profile login register recent recentFilled search empty topics charts collection authors notes notesFilled connectionError syncError"
 readerPages="read read2 readMenu readMenuHeld readInkHeld readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
 case "${GALLERY_SUITE:-all}" in
     library) pages="$libraryPages" ;;

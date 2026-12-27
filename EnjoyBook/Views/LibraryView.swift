@@ -282,34 +282,38 @@ struct NotesView: View {
             }
             else {
                 let visible = matches
-                List {
-                    ForEach(visible, id: \.self) { mark in
-                        let book = store.book(mark.i ?? "")
-                        let title = book?.t ?? "暂不可用的图书"
-                        Button {
-                            if let book { store.open(book, at: mark) }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Label(title, image: mark.pin == true ? "eb-bookmark" : "eb-quote").font(.headline)
-                                if let heading = mark.heading, !heading.isEmpty { Text(heading).font(.caption).foregroundStyle(Glacier.detail) }
-                                if let quote = mark.quote, !quote.isEmpty {
-                                    Text(quote).foregroundStyle(Glacier.detail).lineLimit(5)
+                VStack(spacing: 0) {
+                    CatalogSearchField(prompt: "搜索书名、笔记或摘录", query: $query)
+                        .padding(.horizontal, 18).padding(.vertical, 8)
+                    List {
+                        ForEach(visible, id: \.self) { mark in
+                            let book = store.book(mark.i ?? "")
+                            let title = book?.t ?? "暂不可用的图书"
+                            Button {
+                                if let book { store.open(book, at: mark) }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Label(title, image: mark.pin == true ? "eb-bookmark" : "eb-quote").font(.headline)
+                                    if let heading = mark.heading, !heading.isEmpty { Text(heading).font(.caption).foregroundStyle(Glacier.detail) }
+                                    if let quote = mark.quote, !quote.isEmpty {
+                                        Text(quote).foregroundStyle(Glacier.detail).lineLimit(5)
+                                    }
+                                    if let text = mark.text, !text.isEmpty { Text(text).foregroundStyle(Glacier.ink) }
+                                }.padding(.vertical, 6)
+                            }.buttonStyle(.glacier).disabled(book == nil)
+                            .swipeActions(allowsFullSwipe: false) {
+                                Button("删除", role: .destructive) {
+                                    pendingDeletion = mark
                                 }
-                                if let text = mark.text, !text.isEmpty { Text(text).foregroundStyle(Glacier.ink) }
-                            }.padding(.vertical, 6)
-                        }.buttonStyle(.glacier).disabled(book == nil)
-                        .swipeActions(allowsFullSwipe: false) {
-                            Button("删除", role: .destructive) {
-                                pendingDeletion = mark
                             }
                         }
                     }
-                }
-                .overlay {
-                    if visible.isEmpty { ContentUnavailableView.search(text: query) }
-                }
-                .scrollDismissesKeyboard(.immediately)
-                .scrollContentBackground(.hidden).background(Glacier.background.ignoresSafeArea()).searchable(text: $query, prompt: "搜索书名、笔记或摘录")
+                    .overlay {
+                        if visible.isEmpty { ContentUnavailableView.search(text: query) }
+                    }
+                    .scrollDismissesKeyboard(.immediately)
+                    .scrollContentBackground(.hidden)
+                }.background(Glacier.background.ignoresSafeArea())
             }
         }
         .alert("删除这条记录？", isPresented: Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }), presenting: pendingDeletion) { mark in

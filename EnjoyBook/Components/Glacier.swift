@@ -191,6 +191,24 @@ extension View {
 
 }
 
+struct CatalogSearchField: View {
+    let prompt: String
+    @Binding var query: String
+
+    var body: some View {
+        HStack {
+            Glyph("search", 17)
+            TextField(prompt, text: $query, prompt: Text(prompt).foregroundColor(Glacier.muted))
+                .font(.system(size: 16)).textFieldStyle(.plain).submitLabel(.search)
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Glyph("x", 16).frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.glacier).accessibilityLabel("清空搜索")
+            }
+        }.foregroundStyle(Glacier.detail).padding(.horizontal, 16).frame(height: 44).liquid(Capsule())
+    }
+}
+
 struct SearchHeader: View {
     @Environment(AccountStore.self) private var store
     var library = false
