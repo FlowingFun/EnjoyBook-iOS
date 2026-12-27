@@ -16,9 +16,13 @@ for version in base candidate; do
     git archive "$ref" EnjoyBook EnjoyBook.xcodeproj | tar -x -C "$out/$version"
     cd "$out/$version"
     cp "$src/Tests/Motion.swift" EnjoyBook/EnjoyBookApp.swift
-    sed -i '' 's/let down = configuration.isPressed/let down = (configuration.isPressed || forcedPress)/; /struct GlacierPressStyle: ButtonStyle {/a\
-    @Environment(\.forcedPress) private var forcedPress
-' EnjoyBook/Components/Glacier.swift
+    python3 - <<'PROBE'
+from pathlib import Path
+p=Path("EnjoyBook/Components/Glacier.swift")
+s=p.read_text().replace("let down = configuration.isPressed", "let down = (configuration.isPressed || forcedPress)")
+key="struct GlacierPressStyle: ButtonStyle {"
+p.write_text(s.replace(key,key+"\n    "+r"@Environment(\.forcedPress) private var forcedPress"))
+PROBE
     sed -i '' 's/URLSession.shared.data(from: url)/CoverFixture.fetch(url)/' EnjoyBook/Components/CoverImage.swift
     sed -i '' 's/try await client.fetch("state", method: "PUT", body: body)/Revision(rev: base.rev + 1)/' EnjoyBook/Core/AccountStore.swift
     cat >> EnjoyBook/Core/AccountStore.swift <<'SWIFT'
