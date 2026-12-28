@@ -178,7 +178,10 @@ final class Pages: @unchecked Sendable {
         style.maximumLineHeight = height
         style.paragraphSpacing = paper.paragraphGap ? paper.size * 0.5 : 0
         style.lineBreakStrategy = .standard
-        style.hyphenationFactor = 0.65
+        // Do not run the hyphenation engine for CJK-only chapters.
+        if chapter.body.contains(where: { $0.utf8.contains(where: { (65...90).contains($0) || (97...122).contains($0) }) }) {
+            style.hyphenationFactor = 0.65
+        }
         style.lineBreakMode = .byWordWrapping
         style.alignment = .justified
         style.firstLineHeadIndent = paper.indent ? paper.size * 2 : 0
@@ -555,6 +558,7 @@ struct PageView: UIViewRepresentable {
         var expanded = false
         var updating = false
         var ignoreTap = false
+        var selectionActive = false
         var edgeTask: Task<Void,Never>?
         var direction = 0
         var lastTap = 0.0
@@ -567,6 +571,7 @@ struct PageView: UIViewRepresentable {
             view = tv
             let links = parent.links
             let changed = lastText !== parent.text
+            if !changed && !parent.scroll && oldFocus == links.focusRange && oldMarks == links.marks { return }
             let jump = oldJump != links.jump
             let updateWindow = parent.scroll && (links.preceding !== oldPrev || links.following !== oldNext)
             if parent.scroll { links.capture.coordinator = self }
@@ -575,7 +580,7 @@ struct PageView: UIViewRepresentable {
                 updating = true
                 defer { updating = false }
                 let keep = parent.scroll && !jump ? visiblePoint() : nil
-                if changed { expanded = false; stopEdge() }
+                if changed { expanded = false; selectionActive = false; stopEdge() }
                 lastText = parent.text
                 oldJump = links.jump
                 oldPrev = links.preceding
@@ -648,6 +653,13 @@ struct PageView: UIViewRepresentable {
         private func paint() {
             guard let tv = view else { return }
             let links = parent.links
+            // Ordinary turns must not invalidate TextKit layout or open an
+            // editing transaction for unannotated pages and their neighbors.
+            if links.focusRange == nil && oldFocus == nil && painted.isEmpty &&
+                !sections.contains(where: { links.marks[$0.chapter] != nil }) {
+                oldMarks = links.marks
+                return
+            }
             let bounds = NSRange(location: 0, length: tv.textStorage.length)
             let manager = tv.textStorage
             manager.beginEditing()
@@ -714,6 +726,8 @@ struct PageView: UIViewRepresentable {
             guard !updating else { return }
             let active = tv.selectedRange.length > 0
             if !active { stopEdge() }
+            guard selectionActive != active else { return }
+            selectionActive = active
             Task { @MainActor [weak self] in
                 guard let self, let tv = self.view, (tv.selectedRange.length > 0) == active else { return }
                 self.parent.selectionChanged(active)
