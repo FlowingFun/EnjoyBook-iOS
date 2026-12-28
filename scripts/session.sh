@@ -18,9 +18,9 @@ trap cleanup EXIT
 runtime=$(xcrun simctl list runtimes available -j | python3 -c 'import json,sys;print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if ".iOS-" in r["identifier"]][-1])')
 device=$(xcrun simctl create SessionFixture com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")
 xcrun simctl boot "$device"
-openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout ca.key -out ca.pem -subj '/CN=Local Session Test CA' -addext 'basicConstraints=critical,CA:TRUE' 2>/dev/null
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout ca.key -out ca.pem -subj '/CN=Local Session Test CA' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' -addext 'subjectKeyIdentifier=hash' 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj '/CN=localhost' 2>/dev/null
-printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\nbasicConstraints=critical,CA:FALSE\n' > ext
+printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature,keyEncipherment\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\nbasicConstraints=critical,CA:FALSE\n' > ext
 openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out server.pem -days 1 -extfile ext
 openssl x509 -in ca.pem -outform DER -out ca.cer
 cat > fixture.py <<'PY'
@@ -110,6 +110,10 @@ xcrun --sdk iphonesimulator swiftc -parse-as-library -swift-version 6 -target "$
 codesign --force --sign - Probe.app
 xcrun simctl bootstatus "$device" -b
 xcrun simctl keychain "$device" add-root-cert "$tmp/ca.cer"
+# Restart the disposable device so trustd reloads the test root before the first request.
+xcrun simctl shutdown "$device"
+xcrun simctl boot "$device"
+xcrun simctl bootstatus "$device" -b
 bundle=app.enjoybook.sessiontest
 xcrun simctl install "$device" Probe.app
 folder="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
