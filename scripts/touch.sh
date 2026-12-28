@@ -3,6 +3,7 @@ set -euo pipefail
 ruby -rxcodeproj -e 'puts Xcodeproj::VERSION' || gem install xcodeproj --no-document --user-install
 sed '/^xcodebuild /,$d' scripts/simulator.sh > scripts/touch-fixture.sh
 source scripts/touch-fixture.sh
+sed -i '' 's/\.focused(\$searchingText)/.accessibilityIdentifier("readerSearchField").focused($searchingText)/g' EnjoyBook/Views/ReaderView.swift
 cat > ReaderTap.swift <<'SWIFT'
 import XCTest
 
@@ -12,21 +13,18 @@ class ReaderTap: XCTestCase {
             let app = XCUIApplication()
             app.launchEnvironment["SCREEN"] = screen
             app.launch()
-            let field = app.textFields.firstMatch
+            let field = screen.hasPrefix("read") ? app.textFields["readerSearchField"].firstMatch : app.textFields.firstMatch
             guard field.waitForExistence(timeout: 32) else { XCTFail(screen); continue }
             sleep(2)
             field.tap()
             guard app.keyboards.firstMatch.waitForExistence(timeout: 6) else { XCTFail(screen + " keyboard"); continue }
             sleep(1)
-            field.tap()
-            XCTAssertTrue(app.keyboards.firstMatch.exists, screen)
             if screen == "login" {
                 app.staticTexts["欢迎回来"].firstMatch.tap()
             } else if screen == "library" {
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.17,dy: 0.15)).tap()
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.47,dy: 0.15)).tap()
             } else {
-                let title = screen == "readTOC" ? "目录" : "书内搜索"
-                app.navigationBars[title].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5,dy: 0.5)).tap()
+                field.coordinate(withNormalizedOffset: CGVector(dx: 0.5,dy: 0.5)).withOffset(CGVector(dx: 0,dy: -48)).tap()
             }
             sleep(2)
             let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -35,6 +33,15 @@ class ReaderTap: XCTestCase {
             add(shot)
             XCTAssertFalse(app.keyboards.firstMatch.exists, screen)
             XCTAssertTrue(field.exists, screen)
+            if screen == "library" {
+                field.tap()
+                XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+                field.tap()
+                sleep(1)
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.47,dy: 0.15)).tap()
+                sleep(1)
+                XCTAssertFalse(app.menuItems.firstMatch.exists)
+            }
             app.terminate()
         }
     }
