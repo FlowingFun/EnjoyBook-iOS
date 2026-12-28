@@ -13,20 +13,20 @@ SwiftUI、TextKit 和 URLSession 实现的 iPhone / iPad 客户端，支持 iOS 
 
 ```sh
 ./scripts/test.sh
-./scripts/build-ipa.sh 1.0.27 1
+./scripts/build-ipa.sh 1.0.28 1
 ```
 
 产物为 `build/EnjoyBook.ipa`，安装前需自行签名。通过应用源分发的版本自动连接内置服务，启动页至少显示 1 秒。无预设的通用构建才需要输入 HTTPS 服务根地址或带 `/enjoy-book/` 的地址。可选构建变量 `ENJOYBOOK_API_BASE_URL` 会写入安装包，公开构建请留空。切换服务器前先退出当前账号。
 
 ## GitHub Actions
 
-推送到 `codex/**` 分支可验证编译并下载 14 天内保留的构建产物。推送到 `main` 或在该分支手动运行 Build Unsigned iOS IPA 还会发布 GitHub Release。版本号默认 1.0.27，构建号默认使用 Actions 运行编号。同一版本会覆盖对应 Release 中的 IPA。发布新版本时同步更新工作流默认值和工程的 MARKETING_VERSION。
+推送到 `codex/**` 分支可验证编译并下载 14 天内保留的构建产物。推送到 `main` 或在该分支手动运行 Build Unsigned iOS IPA 还会发布 GitHub Release。版本号默认 1.0.28，构建号默认使用 Actions 运行编号。同一版本会覆盖对应 Release 中的 IPA。发布新版本时同步更新工作流默认值和工程的 MARKETING_VERSION。
 
 应用内检查更新读取服务地址下的 `ios/source.json`。本仓库只包含客户端、合成测试数据与构建配置。
 
 导航、登录和阅读工具沿用 Web 版 Lucide 图标。见 [图标许可](EnjoyBook/Lucide-LICENSE.txt)。
 
-正文由 TextKit 按实际可用宽高分页。拖动翻页时可以预览相邻页，轻点中间区域显示或隐藏操作栏。开启减弱动态效果后取消滑动动画。排版支持系统黑体、[思源宋体 CN Medium](https://github.com/adobe-fonts/source-han-serif/tree/release/SubsetOTF/CN)、[霞鹜文楷 Regular](https://github.com/lxgw/LxgwWenKai/releases/tag/v1.530) 和 [站酷小薇](https://github.com/google/fonts/tree/main/ofl/zcoolxiaowei)，均可离线使用。长按正文选择文字，在系统菜单中点「写笔记」即可带入摘录。内置字体未经修改，见 [字体许可](EnjoyBook/OFL.txt)。
+正文由 TextKit 按实际可用宽高分页。拖动翻页时可以预览相邻页，轻点中间区域显示或隐藏操作栏。开启减弱动态效果后取消滑动动画。排版默认跟随 iOS 系统字体，另可选择[思源黑体 CN Regular](https://github.com/adobe-fonts/source-han-sans/tree/release/SubsetOTF/CN)、[思源宋体 CN Medium](https://github.com/adobe-fonts/source-han-serif/tree/release/SubsetOTF/CN)、[霞鹜文楷 Regular](https://github.com/lxgw/LxgwWenKai/releases/tag/v1.530) 和 [站酷小薇](https://github.com/google/fonts/tree/main/ofl/zcoolxiaowei)，均可离线使用。长按正文选择文字，在系统菜单中点「写笔记」即可带入摘录。内置字体未经修改，见 [字体许可](EnjoyBook/OFL.txt)。
 
 在安装了 iOS 模拟器的 Mac 上运行 `bash scripts/simulator.sh` 可生成合成数据的页面截图，检查小屏、常用手机和横屏下的正文尺寸、页间连续性与字体加载。预览脚本仅修改临时构建目录。
 
