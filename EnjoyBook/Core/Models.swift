@@ -204,6 +204,9 @@ struct Mark: Codable, Hashable {
     var toc, pct, at: Int?
     var i, heading, text, quote: String?
     var pin: Bool?
+    var passage: Passage?
+    var inkStyle: Int?
+    var bodyOffset: Int?
 }
 
 struct ReaderState: Sendable, Codable, Equatable {
@@ -429,4 +432,78 @@ enum InkDisplay {
         let level = min(15, (adjusted + threshold + 1) / 17)
         return UInt8((level * a + 7) / 15)
     }
+}
+
+// Canonical coordinates use UTF-16, one newline between nonempty paragraphs,
+// one object replacement character per illustration and no running header.
+struct Passage: Codable, Hashable, Sendable {
+    var offset: Int
+    var length: Int
+    var before: String
+    var after: String
+    var sample: String
+    var tail: String
+
+    init(_ body: NSString, _ range: NSRange) {
+        let start = max(0, min(body.length, range.location))
+        let end = start + min(max(0, range.length), body.length - start)
+        offset = start
+        length = end - start
+        func piece(_ a: Int, _ b: Int) -> String {
+            body.substring(with: NSRange(location: a, length: b - a))
+        }
+        before = piece(max(0, start - 18), start)
+        after = piece(end, min(end + 18, body.length))
+        sample = piece(start, min(start + 32, end))
+        tail = piece(max(start, end - 16), end)
+    }
+
+    func resolve(in body: NSString) -> NSRange? {
+        guard length > 0, length <= body.length, !sample.isEmpty else { return nil }
+        func matches(_ start: Int) -> Bool {
+            guard start >= 0, start <= body.length - length else { return false }
+            let candidate = Passage(body, NSRange(location: start, length: length))
+            return candidate.sample == sample && candidate.tail == tail
+        }
+        let range = NSRange(location: offset, length: length)
+        if matches(offset), Passage(body, range) == self { return range }
+        // Disambiguate repeated sentences after an insertion or edition update.
+        var best: NSRange?
+        var highest = -1
+        var cursor = 0
+        while cursor < body.length {
+            let found = body.range(of: sample, options: .literal, range: NSRange(location: cursor, length: body.length - cursor))
+            if found.location == NSNotFound { break }
+            cursor = found.location + max(1, found.length)
+            guard matches(found.location) else { continue }
+            let r = NSRange(location: found.location, length: length)
+            let other = Passage(body, r)
+            let score = (other.before == before ? 2 : 0) + (other.after == after ? 2 : 0) + (other.offset == offset ? 1 : 0)
+            if score > highest { highest = score; best = r }
+            else if score == highest, let b = best, abs(other.offset - max(0, offset)) < abs(b.location - max(0, offset)) { best = r }
+        }
+        return best
+    }
+}
+
+struct BookHit: Decodable, Sendable, Identifiable {
+    let ch, offset: Int
+    let match, before, after: String
+    var id: String { "\(ch)-\(offset)" }
+}
+
+struct BookMatches: Decodable, Sendable {
+    let hits: [BookHit]
+    let next: [Int]?
+}
+
+struct ReadingTrail: Sendable {
+    struct Point: Equatable, Sendable {
+        let chapter: Int
+        let ratio: Double
+        let offset: Int?
+    }
+    private(set) var origin: Point?
+    mutating func remember(_ point: Point) { if origin == nil { origin = point } }
+    mutating func clear() { origin = nil }
 }

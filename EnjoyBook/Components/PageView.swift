@@ -134,6 +134,24 @@ extension View {
 // Construct each independent TextKit stack on one worker thread. Only immutable
 // attributed content and integer ranges leave that worker, never the layout manager.
 final class Pages: @unchecked Sendable {
+    private(set) var header = 0
+    private(set) var bodyText: NSString = ""
+    private(set) var separators: [Int] = []
+    func bodyPosition(at ratio: Double) -> Int {
+        if ratio <= 0 { return 0 }
+        if ratio >= 1 { return bodyText.length }
+        var n = Int((ratio * Double(max(1, bodyText.length - separators.count))).rounded())
+        for gap in separators {
+            if gap > n { break }
+            n += 1
+        }
+        return min(bodyText.length, n)
+    }
+    func fraction(_ position: Int) -> Double {
+        let start = min(bodyText.length, max(0,position))
+        let gaps = separators.firstIndex(where: { $0 >= start }) ?? separators.count
+        return Double(start - gaps) / Double(max(1, bodyText.length - separators.count))
+    }
     private let slices = NSCache<NSNumber, NSAttributedString>()
     private(set) var text = NSAttributedString(string: "")
     private(set) var ranges: [NSRange] = []
@@ -152,6 +170,8 @@ final class Pages: @unchecked Sendable {
         style.maximumLineHeight = height
         style.paragraphSpacing = paper.paragraphGap ? paper.size * 0.5 : 0
         style.lineBreakStrategy = .standard
+        style.hyphenationFactor = 0.65
+        style.lineBreakMode = .byWordWrapping
         style.alignment = .justified
         style.firstLineHeadIndent = paper.indent ? paper.size * 2 : 0
         let attributes: [NSAttributedString.Key: Any] = [
@@ -205,6 +225,9 @@ final class Pages: @unchecked Sendable {
             }
         }
         storage.endEditing()
+        self.header = header
+        self.bodyText = (storage.string as NSString).substring(from: header) as NSString
+        self.separators = separators.map { $0 - header }
         text = NSAttributedString(attributedString: storage)
         let layout = NSLayoutManager()
         storage.addLayoutManager(layout)
@@ -268,7 +291,7 @@ struct PageSpread: View {
     let paper: Paper
     let texture: Int
     let margin: CGFloat
-    let annotate: (String, Bool) -> Void
+    let links: ReaderLinks
     let turn: (Int) -> Void
     @State private var selecting = false
 
@@ -284,9 +307,9 @@ struct PageSpread: View {
 
     private func makeLeaf(_ layout: Pages, _ index: Int, _ offset: Int) -> Leaf {
         let content = PageView(viewport: pages.size, text: layout.slice(index), scroll: false, ratio: 0,
-                               position: { _ in }, selectionChanged: { active in
+                               selectionChanged: { active in
             if offset == 0 { selecting = active }
-        }, annotate: annotate, turn: { value in turn(focus ? value : 0) })
+        }, links: links.forPage(layout, offset: offset), base: layout.ranges[index].location, turn: { value in turn(focus ? value : 0) })
         return Leaf(id: .init(layout: ObjectIdentifier(layout), index: index), offset: offset, content: content)
     }
 
@@ -414,14 +437,48 @@ private struct PageMotion: View {
     }
 }
 
+// A chapter owns its immutable text and geometry. Visual marks are temporary
+// TextKit attributes, never part of the layout cache.
+struct ReaderLinks {
+    enum Action { case note, excerpt, lookup, share }
+    var layout: Pages
+    var chapter: Int
+    var preceding: Pages?
+    var following: Pages?
+    var marks: [Int: [Mark]]
+    var focusRange: NSRange?
+    var offset: Int?
+    var jump: UUID
+    func forPage(_ pages: Pages, offset: Int) -> Self {
+        var copy = self
+        if pages !== layout {
+            copy.layout = pages
+            copy.chapter += offset
+            copy.focusRange = nil
+        }
+        return copy
+    }
+    var night: Bool
+    var mono: Bool
+    var capture: ScrollCapture
+    var choose: (Int, Passage, String, Action) -> Void
+    var edit: (Mark) -> Void
+    var move: (Int, Int, Bool) -> Void
+}
+
+@MainActor final class ScrollCapture {
+    weak var coordinator: PageView.Coordinator?
+    func save() { coordinator?.record() }
+}
+
 struct PageView: UIViewRepresentable {
     let viewport: CGSize
     let text: NSAttributedString
     let scroll: Bool
     let ratio: Double
-    let position: (Double) -> Void
     let selectionChanged: (Bool) -> Void
-    let annotate: (String, Bool) -> Void
+    let links: ReaderLinks
+    var base: Int = 0
     let turn: (Int) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -440,6 +497,11 @@ struct PageView: UIViewRepresentable {
             view.addGestureRecognizer(gesture)
         }
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap))
+        let track = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.track))
+        track.minimumPressDuration = 0
+        track.cancelsTouchesInView = false
+        track.delegate = context.coordinator
+        view.addGestureRecognizer(track)
         tap.cancelsTouchesInView = false
         view.addGestureRecognizer(tap)
         return view
@@ -451,69 +513,274 @@ struct PageView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
-        context.coordinator.parent = self
-        guard context.coordinator.lastText !== text || view.isScrollEnabled != scroll else { return }
-        context.coordinator.lastText = text
-        view.isScrollEnabled = scroll
-        view.showsVerticalScrollIndicator = false
-        view.showsHorizontalScrollIndicator = false
-        view.attributedText = text
-        view.setContentOffset(.zero, animated: false)
-        if scroll {
-            Task { @MainActor in
-                view.layoutIfNeeded()
-                view.contentOffset.y = max(0, view.contentSize.height - view.bounds.height) * ratio
-            }
-        }
+        let owner = context.coordinator
+        owner.parent = self
+        owner.render(view)
     }
 
-    @MainActor final class Coordinator: NSObject, UITextViewDelegate {
+    @MainActor final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
+        struct Section {
+            let layout: Pages
+            let chapter: Int
+            let origin: Int
+        }
+        weak var view: UITextView?
         var lastText: NSAttributedString?
         var parent: PageView
+        var sections: [Section] = []
+        var painted: [(NSRange, Mark)] = []
+        var oldMarks: [Int:[Mark]] = [:]
+        var oldFocus: NSRange?
+        var oldJump: UUID?
+        var expanded = false
+        var updating = false
+        var ignoreTap = false
+        var edgeTask: Task<Void,Never>?
+        var direction = 0
+        var lastTap = 0.0
+        var lastDelta = 0
+        var oldPrev: Pages?
+        var oldNext: Pages?
         init(_ parent: PageView) { self.parent = parent }
-        @objc func swipe(_ gesture: UISwipeGestureRecognizer) {
-            guard parent.scroll, let view = gesture.view as? UITextView, view.selectedRange.length == 0 else { return }
-            parent.turn(gesture.direction == .left ? 1 : -1)
-        }
-        @objc func tap(_ gesture: UITapGestureRecognizer) {
-            guard let view = gesture.view as? UITextView, view.selectedRange.length == 0 else { return }
-            let x = gesture.location(in: view).x / max(1, view.bounds.width)
-            parent.turn(x < 0.28 ? -1 : x > 0.65 ? 1 : 0)
-        }
-        func textViewDidChangeSelection(_ textView: UITextView) {
-            // Moving handles should not copy the selection or rewrite the draft.
-            let active = textView.selectedRange.length > 0
-            Task { @MainActor in parent.selectionChanged(active) }
+
+        func render(_ tv: UITextView) {
+            view = tv
+            let links = parent.links
+            let changed = lastText !== parent.text
+            let jump = oldJump != links.jump
+            let updateWindow = parent.scroll && (links.preceding !== oldPrev || links.following !== oldNext)
+            if parent.scroll { links.capture.coordinator = self }
+            if !changed && !jump && updateWindow && (tv.isDragging || tv.isDecelerating || tv.selectedRange.length > 0) { return }
+            if changed || (parent.scroll && (jump || updateWindow)) {
+                updating = true
+                defer { updating = false }
+                let keep = parent.scroll && !jump ? visiblePoint() : nil
+                if changed { expanded = false; stopEdge() }
+                lastText = parent.text
+                oldJump = links.jump
+                oldPrev = links.preceding
+                oldNext = links.following
+                tv.isScrollEnabled = parent.scroll
+                tv.alwaysBounceVertical = parent.scroll
+                tv.showsVerticalScrollIndicator = false
+                tv.showsHorizontalScrollIndicator = false
+                sections = []
+                if parent.scroll {
+                    let full = NSMutableAttributedString(string: "")
+                    func append(_ layout: Pages, _ chapter: Int) {
+                        if full.length > 0 { full.append(NSAttributedString(string: "\n")) }
+                        sections.append(Section(layout: layout, chapter: chapter, origin: full.length))
+                        full.append(layout.text)
+                    }
+                    if let previous = links.preceding { append(previous, links.chapter - 1) }
+                    append(links.layout, links.chapter)
+                    if let next = links.following { append(next, links.chapter + 1) }
+                    tv.attributedText = full
+                    tv.bounds.size = parent.viewport
+                    tv.layoutIfNeeded()
+                    let target = keep.flatMap { point in
+                        sections.first(where: { $0.chapter == point.chapter }).map { $0.origin + point.local }
+                    } ?? ((sections.first { $0.chapter == links.chapter }?.origin ?? 0) +
+                        ((links.offset ?? 0) > 0 ? links.layout.header + (links.offset ?? 0) : 0))
+                    let y = lineY(target) + (keep?.shift ?? 0)
+                    let limit = max(0, tv.contentSize.height - tv.bounds.height)
+                    tv.setContentOffset(CGPoint(x: 0, y: min(max(0, y), limit)), animated: false)
+                } else {
+                    sections = [Section(layout: links.layout, chapter: links.chapter, origin: -parent.base)]
+                    tv.attributedText = parent.text
+                    tv.setContentOffset(.zero, animated: false)
+                }
+                paint()
+            } else if oldMarks != links.marks || oldFocus != links.focusRange { paint() }
         }
 
-        func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
-                      suggestedActions: [UIMenuElement]) -> UIMenu? {
-            guard range.location != NSNotFound, range.length > 0,
-                  NSMaxRange(range) <= textView.textStorage.length else { return nil }
-            let quote = (textView.textStorage.string as NSString).substring(with: range)
-                .replacingOccurrences(of: "\u{fffc}", with: "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !quote.isEmpty else { return nil }
-            func action(_ title: String, quick: Bool) -> UIAction {
-                UIAction(title: title) { [weak self, weak textView] _ in
-                    guard let self, let textView, textView.window != nil,
-                          textView.selectedRange == range else { return }
-                    textView.selectedRange = NSRange(location: range.location, length: 0)
-                    self.parent.annotate(quote, quick)
+        private func lineY(_ index: Int) -> CGFloat {
+            guard let tv = view, tv.textStorage.length > 0 else { return 0 }
+            let glyph = tv.layoutManager.glyphIndexForCharacter(at: min(tv.textStorage.length - 1, max(0,index)))
+            return tv.layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+        }
+
+        private func visiblePoint() -> (chapter: Int, local: Int, shift: CGFloat)? {
+            guard let tv = view, !sections.isEmpty, tv.textStorage.length > 0 else { return nil }
+            let y = max(0, tv.contentOffset.y)
+            let i = tv.layoutManager.characterIndex(for: CGPoint(x: 1, y: y + 0.5), in: tv.textContainer, fractionOfDistanceBetweenInsertionPoints: nil)
+            guard let part = sections.last(where: { $0.origin <= i }) else { return nil }
+            return (part.chapter, max(0, i - part.origin), y - lineY(i))
+        }
+
+        func record() {
+            guard parent.scroll, !updating, let tv = view, let point = visiblePoint(),
+                  let part = sections.first(where: { $0.chapter == point.chapter }) else { return }
+            let atEnd = tv.contentOffset.y + tv.bounds.height >= tv.contentSize.height - 1
+            parent.links.move(part.chapter, max(0, point.local - part.layout.header), atEnd)
+        }
+
+        private func paint() {
+            guard let tv = view else { return }
+            let links = parent.links
+            let bounds = NSRange(location: 0, length: tv.textStorage.length)
+            let manager = tv.layoutManager
+            if !painted.isEmpty || oldFocus != nil {
+                for key in [NSAttributedString.Key.underlineStyle, .underlineColor, .backgroundColor] {
+                    manager.removeTemporaryAttribute(key, forCharacterRange: bounds)
                 }
             }
-            let tools = UIMenu(options: .displayInline, children: [
-                action("写笔记", quick: false), action("摘录", quick: true)
-            ])
-            return UIMenu(children: [tools] + suggestedActions)
+            oldMarks = links.marks
+            oldFocus = links.focusRange
+            painted.removeAll(keepingCapacity: true)
+            for part in sections {
+                let base = part.origin + part.layout.header
+                for mark in links.marks[part.chapter] ?? [] {
+                    guard let anchor = mark.passage, let match = anchor.resolve(in: part.layout.bodyText) else { continue }
+                    let start = base + match.location
+                    let end = min(bounds.length, start + match.length)
+                    guard end > max(0,start) else { continue }
+                    let r = NSRange(location: max(0,start), length: end - max(0,start))
+                    let style = mark.inkStyle ?? 0
+                    let color: UIColor = links.mono ? .darkGray :
+                        style == 1 ? .systemOrange : style == 2 ? .systemTeal : .systemBlue
+                    let line: NSUnderlineStyle = style == 1 ? [.single,.patternDash] : style == 2 ? .double : .single
+                    manager.addTemporaryAttributes([.underlineStyle: line.rawValue, .underlineColor: color], forCharacterRange: r)
+                    painted.append((r, mark))
+                }
+                if part.chapter == links.chapter, let range = links.focusRange {
+                    let a = base + range.location, b = min(bounds.length, a + range.length)
+                    if b > max(a,0) {
+                        let highlight: UIColor = links.mono ? .gray : links.night ? .systemTeal : .systemYellow
+                        manager.addTemporaryAttribute(.backgroundColor, value: highlight.withAlphaComponent(0.32),
+                            forCharacterRange: NSRange(location: max(a,0), length: b - max(a,0)))
+                    }
+                }
+            }
         }
-        func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { record(scrollView) }
+
+        @objc func swipe(_ gesture: UISwipeGestureRecognizer) {
+            guard parent.scroll, let tv = view, tv.selectedRange.length == 0, !ignoreTap else { return }
+            parent.turn(gesture.direction == .left ? 1 : -1)
+        }
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            gestureRecognizer is UILongPressGestureRecognizer || otherGestureRecognizer is UILongPressGestureRecognizer
+        }
+        @objc func tap(_ gesture: UITapGestureRecognizer) {
+            guard let tv = view, tv.selectedRange.length == 0, !ignoreTap, !expanded else { return }
+            let point = gesture.location(in: tv)
+            if !painted.isEmpty {
+                let i = tv.layoutManager.characterIndex(for: point, in: tv.textContainer, fractionOfDistanceBetweenInsertionPoints: nil)
+                if let found = painted.first(where: { NSLocationInRange(i, $0.0) }) {
+                    parent.links.edit(found.1)
+                    return
+                }
+            }
+            let x = point.x / max(1, tv.bounds.width)
+            let delta = x < 0.28 ? -1 : x > 0.65 ? 1 : 0
+            guard CACurrentMediaTime() - lastTap > 0.10 || lastDelta != delta else { return }
+            lastTap = CACurrentMediaTime()
+            lastDelta = delta
+            parent.turn(delta)
+        }
+        func textViewDidChangeSelection(_ tv: UITextView) {
+            guard !updating else { return }
+            let active = tv.selectedRange.length > 0
+            if !active { stopEdge() }
+            Task { @MainActor [weak self] in
+                guard let self, let tv = self.view, (tv.selectedRange.length > 0) == active else { return }
+                self.parent.selectionChanged(active)
+                if !active && self.expanded { self.restorePage() }
+            }
+        }
+        private func stopEdge() {
+            edgeTask?.cancel()
+            edgeTask = nil
+            direction = 0
+        }
+        // Keep the native selection handles on a single view. Only expand its
+        // backing store for an actual cross-page selection, never mid-swipe.
+        @objc func track(_ gesture: UILongPressGestureRecognizer) {
+            guard let tv = view else { return }
+            if gesture.state == .began { ignoreTap = tv.selectedRange.length > 0 || tv.isDecelerating }
+            guard gesture.state == .changed, !parent.scroll, tv.selectedRange.length > 0 else {
+                stopEdge()
+                return
+            }
+            ignoreTap = true
+            let y = gesture.location(in: tv).y - tv.bounds.minY
+            let edge = y < 30 ? -1 : y > tv.bounds.height - 30 ? 1 : 0
+            guard direction != edge else { return }
+            stopEdge()
+            guard edge != 0 else { return }
+            direction = edge
+            edgeTask = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+                for _ in 0..<4 {
+                    guard self?.direction == edge else { return }
+                    self?.extend(edge)
+                    do { try await Task.sleep(for: .milliseconds(900)) } catch { return }
+                }
+            }
+        }
+        private func extend(_ edge: Int) {
+            guard let tv = view, tv.selectedRange.length > 0 else { return }
+            let layout = parent.links.layout
+            var range = tv.selectedRange
+            if !expanded { range.location += parent.base }
+            let index = edge > 0 ? NSMaxRange(range)-1 : range.location
+            guard let page = layout.ranges.firstIndex(where: { NSLocationInRange(index,$0) }),
+                  layout.ranges.indices.contains(page + edge) else { return }
+            let target = layout.ranges[page + edge]
+            let cursor = edge > 0 ? target.location : NSMaxRange(target)-1
+            let unit = (layout.text.string as NSString).rangeOfComposedCharacterSequence(at: cursor)
+            updating = true
+            if !expanded {
+                expanded = true
+                tv.isScrollEnabled = true
+                tv.attributedText = layout.text
+                sections = [Section(layout: layout, chapter: parent.links.chapter, origin: 0)]
+                tv.layoutIfNeeded()
+                paint()
+            }
+            tv.selectedRange = NSUnionRange(range, unit)
+            tv.scrollRangeToVisible(unit)
+            updating = false
+        }
+        private func restorePage() {
+            expanded = false
+            lastText = nil
+            if let view { render(view) }
+        }
+        func textView(_ tv: UITextView, editMenuForTextIn range: NSRange,
+                      suggestedActions: [UIMenuElement]) -> UIMenu? {
+            guard range.location != NSNotFound, range.length > 0, NSMaxRange(range) <= tv.textStorage.length,
+                  let part = sections.last(where: { $0.origin <= range.location }) else { return nil }
+            let body = part.layout.bodyText
+            let offset = range.location - part.origin - part.layout.header
+            guard offset >= 0, offset + range.length <= body.length else { return nil }
+            let local = NSRange(location: offset, length: range.length)
+            let quote = body.substring(with: local).replacingOccurrences(of: "\u{fffc}", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !quote.isEmpty else { return nil }
+            let anchor = Passage(body, local)
+            func action(_ title: String, _ intent: ReaderLinks.Action) -> UIAction {
+                UIAction(title: title) { [weak self, weak tv] _ in
+                    guard let self, let tv, tv.window != nil, tv.selectedRange == range else { return }
+                    let choose = self.parent.links.choose
+                    tv.selectedRange = NSRange(location: range.location, length: 0)
+                    choose(part.chapter, anchor, quote, intent)
+                }
+            }
+            var items = [action("写笔记", .note), action("摘录", .excerpt), action("搜全书", .lookup), action("分享书摘", .share)]
+            if !parent.scroll {
+                for (title, edge) in [("向下跨页",1),("向上跨页",-1)] {
+                    let i = (edge > 0 ? NSMaxRange(range)-1 : range.location) - part.origin
+                    if let page = part.layout.ranges.firstIndex(where: { NSLocationInRange(i,$0) }), part.layout.ranges.indices.contains(page + edge) {
+                        items.append(UIAction(title: title) { [weak self] _ in self?.extend(edge) })
+                    }
+                }
+            }
+            return UIMenu(children: [UIMenu(options: .displayInline, children: items)] + suggestedActions)
+        }
+        func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { record() }
         func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate: Bool) {
-            if !willDecelerate { record(scrollView) }
-        }
-        private func record(_ view: UIScrollView) {
-            guard parent.scroll else { return }
-            parent.position(min(1, max(0, view.contentOffset.y / max(1, view.contentSize.height - view.bounds.height))))
+            if !willDecelerate { record() }
         }
     }
 }
@@ -533,6 +800,14 @@ struct PlateView: UIViewRepresentable {
             turn(gesture.direction == .left ? 1 : -1)
         }
         @objc func toggle() { turn(0) }
+        @objc func zoom(_ gesture: UITapGestureRecognizer) {
+            guard let view = gesture.view as? UIScrollView else { return }
+            if view.zoomScale > 1.01 { view.setZoomScale(1, animated: !UIAccessibility.isReduceMotionEnabled); return }
+            let point = gesture.location(in: page)
+            let w = view.bounds.width / 2.5, h = view.bounds.height / 2.5
+            view.zoom(to: CGRect(x: point.x - w/2, y: point.y - h/2, width: w, height: h),
+                      animated: !UIAccessibility.isReduceMotionEnabled)
+        }
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { page }
     }
     func makeUIView(context: Context) -> UIScrollView {
@@ -541,7 +816,12 @@ struct PlateView: UIViewRepresentable {
         view.showsHorizontalScrollIndicator = false
         view.delegate = context.coordinator
         view.maximumZoomScale = 5
-        view.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.toggle)))
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.toggle))
+        let zoom = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.zoom))
+        zoom.numberOfTapsRequired = 2
+        tap.require(toFail: zoom)
+        view.addGestureRecognizer(tap)
+        view.addGestureRecognizer(zoom)
         for direction: UISwipeGestureRecognizer.Direction in [.left, .right] {
             let gesture = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.swipe))
             gesture.direction = direction
@@ -555,7 +835,7 @@ struct PlateView: UIViewRepresentable {
     func updateUIView(_ view: UIScrollView, context: Context) {
         context.coordinator.turn = turn
         let page = context.coordinator.page
-        if page.image == nil || page.bounds.size != size {
+        if page.image !== image || page.bounds.size != size {
             view.zoomScale = 1
             page.frame = CGRect(origin: .zero, size: size)
             view.contentSize = size

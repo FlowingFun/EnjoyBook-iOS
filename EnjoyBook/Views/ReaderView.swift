@@ -55,14 +55,252 @@ struct ReaderView: View {
     @State private var targetPercent = 0.0
     @State private var zoomReset = UUID()
 
+    @State private var capture = ScrollCapture()
+    @State private var highlights: [Int:[Mark]] = [:]
+    @State private var trail = ReadingTrail()
+    @State private var focusRange: NSRange?
+    @State private var textOffset: Int?
+    @State private var jumpID = UUID()
+    @State private var draftPassage: Passage?
+    @State private var draftChapter: Int?
+    @State private var editingMark: Mark?
+    @State private var lineStyle = 0
+    @State private var initialStyle = 0
+    @State private var confirmDelete = false
+    @State private var selectedExcerpt = ""
+    @State private var selectedHeading = ""
+    @State private var searchTerm = ""
+    @State private var searchHistory: [String] = []
+    @State private var searchResults: [BookHit] = []
+    @State private var searchCursor: [Int]?
+    @State private var searchMessage = ""
+    @State private var searching = false
+    @State private var searchTask: Task<Void,Never>?
+    @State private var reachedEnd = false
+    @State private var limitAlert = false
+    @State private var showPrevious = false
+
+    private var links: ReaderLinks {
+        ReaderLinks(layout: pages, chapter: ch,
+                    preceding: scroll ? buffer.cached(ch - 1, metrics)?.pages : nil,
+                    following: scroll ? buffer.cached(ch + 1, metrics)?.pages : nil,
+                    marks: highlights, focusRange: focusRange, offset: textOffset, jump: jumpID,
+                    night: paper.night, mono: paper.eink, capture: capture,
+                    choose: choose, edit: editMark, move: scrolled)
+    }
+
+    private func updateMarks() {
+        highlights = Dictionary(grouping: store.state.notes.filter { $0.i == book.i && $0.passage != nil }, by: \.ch)
+    }
+    private func layoutFor(_ chapter: Int) -> Pages? {
+        chapter == ch ? pages : buffer.cached(chapter, metrics)?.pages
+    }
+    private func scrolled(_ chapter: Int, _ offset: Int, _ atEnd: Bool) {
+        guard scroll, !loading, let layout = layoutFor(chapter) else { return }
+        let changed = chapter != ch
+        if changed, let ready = buffer.cached(chapter, metrics) {
+            pages = layout
+            content = ready.source.chapter
+            ch = chapter
+            prefetch()
+        }
+        if changed || textOffset != offset { focusRange = nil }
+        reachedEnd = atEnd && chapter == toc.count - 1
+        textOffset = offset
+        ratio = reachedEnd ? 1 : layout.fraction(offset)
+        page = layout.index(at: ratio)
+        save()
+    }
+
+    private func rememberPlace() {
+        if scroll { capture.save() }
+        trail.remember(.init(chapter: ch, ratio: ratio, offset: textOffset))
+        showPrevious = true
+    }
+
+    private func jumpBack() {
+        guard let origin = trail.origin else { return }
+        sheet = nil
+        focus = true
+        request = Destination(chapter: origin.chapter, anchor: origin.ratio, offset: origin.offset, returning: true)
+    }
+
+    private func openMark(_ mark: Mark) {
+        var chapter = mark.ch, anchor = mark.r
+        if let content {
+            let doc = Contents(chapters: toc, chapter: content, migration: migration)
+            (chapter, anchor) = doc.locate(mark, in: book)
+        }
+        navigate(Destination(chapter: chapter, anchor: anchor, passage: mark.passage,
+                             offset: toc.indices.contains(chapter) && mark.toc == toc[chapter].toc ? mark.bodyOffset : nil))
+    }
+    private func resetDraft() {
+        quote = ""
+        thought = ""
+        originalQuote = ""
+        editingMark = nil
+        draftPassage = nil
+        draftChapter = nil
+        lineStyle = 0
+        initialStyle = 0
+        writing = false
+    }
+    private func editMark(_ mark: Mark) {
+        guard sheet == nil || sheet == .notes else { return }
+        editingMark = mark
+        draftChapter = mark.ch
+        draftPassage = mark.passage
+        thought = mark.text ?? ""
+        quote = mark.quote ?? ""
+        originalQuote = quote
+        lineStyle = mark.inkStyle ?? 0
+        initialStyle = lineStyle
+        sheet = .note
+    }
+    private func choose(_ chapter: Int, _ anchor: Passage, _ selection: String, _ action: ReaderLinks.Action) {
+        guard !loading, toc.indices.contains(chapter), sheet == nil else { return }
+        switch action {
+        case .lookup:
+            searchTerm = String(selection.unicodeScalars.prefix(80))
+            sheet = .search
+            findText()
+        case .share:
+            selectedHeading = toc[chapter].heading
+            selectedExcerpt = selection
+            sheet = .share
+        case .note, .excerpt:
+            if let existing = highlights[chapter]?.first(where: { $0.passage == anchor }) {
+                editMark(existing)
+                return
+            }
+            draftChapter = chapter
+            draftPassage = anchor
+            annotate(selection, quick: action == .excerpt)
+        }
+    }
+
+    private var lineStyles: some View {
+        HStack(spacing: 10) {
+            ForEach(0..<3, id: \.self) { style in
+                Button { lineStyle = style } label: {
+                    VStack(spacing: 4) {
+                        Text(["实线","虚线","双线"][style]).font(.subheadline)
+                        Rectangle().fill(paper.eink ? Color.gray : [Color.blue,.orange,.teal][style]).frame(height: 2)
+                    }.padding(10).frame(maxWidth: .infinity)
+                        .background(paper.accent.opacity(lineStyle == style ? 0.18 : 0.04), in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(paper.accent.opacity(lineStyle == style ? 1 : 0.15)))
+                }.buttonStyle(.glacier).accessibilityAddTraits(lineStyle == style ? .isSelected : [])
+            }
+        }
+    }
+
+    private func findText(more: Bool = false) {
+        let term = searchTerm.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty, term.unicodeScalars.count <= 80 else {
+            searchMessage = "请输入 1 至 80 个字符"
+            return
+        }
+        searchTask?.cancel()
+        let cursor = more ? searchCursor : nil
+        if !more { searchResults = []; searchCursor = nil }
+        searching = true
+        searchMessage = ""
+        searchHistory = Array(([term] + searchHistory.filter { $0 != term }).prefix(8))
+        searchTask = Task { @MainActor in
+            do {
+                struct Query: Encodable { let term: String; let start: [Int]? }
+                let data = try JSONEncoder().encode(Query(term: term, start: cursor))
+                let result: BookMatches = try await api.fetch("book/\(book.i)/search", method: "POST", body: data)
+                try Task.checkCancellation()
+                searchResults += result.hits
+                searchCursor = result.next
+                searchMessage = searchResults.isEmpty ? "本书没有匹配的内容" : ""
+            } catch {
+                guard !Task.isCancelled else { return }
+                searchMessage = error.localizedDescription
+            }
+            searching = false
+        }
+    }
+
+    private var searchPanel: some View {
+        VStack {
+            HStack {
+                Glyph("search", 17)
+                TextField("搜本书正文", text: $searchTerm)
+                    .submitLabel(.search).onSubmit { findText() }
+                    .onChange(of: searchTerm) {
+                        searchTask?.cancel()
+                        searching = false
+                        searchResults = []
+                        searchCursor = nil
+                        searchMessage = ""
+                    }
+                if !searchTerm.isEmpty {
+                    Button { searchTerm = "" } label: { Glyph("x", 16).frame(width: 36, height: 44) }.accessibilityLabel("清空搜索")
+                }
+                Button("搜索") { findText() }.disabled(searching)
+            }.padding(.horizontal, 14).frame(height: 46).background(paper.accent.opacity(0.08), in: Capsule())
+                .padding(.horizontal, 18)
+            if searching { ProgressView().padding(6) }
+            if !searchMessage.isEmpty { Text(searchMessage).font(.callout).foregroundStyle(paper.accent) }
+            List {
+                if searchTerm.isEmpty && !searchHistory.isEmpty {
+                    Section {
+                        ForEach(searchHistory, id: \.self) { term in
+                            Button(term) { searchTerm = term; Task { await Task.yield(); findText() } }
+                        }
+                    } header: { HStack { Text("本次阅读搜索"); Spacer(); Button("清空") { searchHistory = [] } } }
+                }
+                ForEach(searchResults) { hit in
+                    Button {
+                        navigate(Destination(chapter: hit.ch, offset: hit.offset, match: hit.match))
+                    } label: {
+                        VStack(alignment: .leading, spacing: 7) {
+                            if toc.indices.contains(hit.ch) { Text(toc[hit.ch].heading).font(.caption).foregroundStyle(paper.accent) }
+                            Text(hit.before + hit.match + hit.after).font(.body).lineLimit(4)
+                        }.padding(.vertical, 4)
+                    }
+                }
+                if searchCursor != nil { Button("更多结果") { findText(more: true) }.disabled(searching) }
+            }
+        }.scrollDismissesKeyboard(.interactively)
+            .navigationTitle("书内搜索").navigationBarTitleDisplayMode(.inline)
+            .onDisappear { searchTask?.cancel(); searching = false }
+    }
+
+    private var navigationHint: some View {
+        HStack {
+            if showPrevious && trail.origin != nil {
+                HStack(spacing: 4) {
+                    Button("返回原进度") { jumpBack() }.padding(.leading, 12)
+                    Button { trail.clear(); showPrevious = false } label: { Glyph("x", 13).frame(width: 36, height: 44) }
+                        .accessibilityLabel("关闭返回提示")
+                }.readerBar(paper)
+            }
+            Spacer()
+            if endOfBook {
+                Button("全书完 · 返回") { dismiss() }.padding(.horizontal, 12).frame(height: 44).readerBar(paper)
+            }
+        }.font(.footnote).foregroundStyle(Color(uiColor: paper.ink))
+            .padding(.horizontal, 16).padding(.bottom, focus ? 32 : 86)
+    }
+    private var endOfBook: Bool {
+        hasPage && !loading && ch == toc.count - 1 && (book.isAlbum || (scroll ? reachedEnd : page == pages.ranges.count - 1))
+    }
+
     private struct Destination: Equatable {
         let id = UUID()
         var chapter: Int?
         var anchor = 0.0
         var pageTurn = false
+        var passage: Passage?
+        var offset: Int?
+        var match: String?
+        var returning = false
     }
     private enum Panel: Int, Identifiable {
-        case contents, note, settings, colors, jump, notes
+        case contents, note, settings, colors, jump, notes, search, share
         var id: Int { rawValue }
     }
     private var book: Book { reading.book }
@@ -99,18 +337,17 @@ struct ReaderView: View {
                     } else if pages.ranges.indices.contains(page) {
                         if scroll {
                             PageView(viewport: geometry.size, text: pages.text, scroll: true, ratio: ratio,
-                                     position: { ratio = $0; save() },
-                                     selectionChanged: { _ in }, annotate: annotate,
+                                     selectionChanged: { _ in }, links: links,
                                      turn: { if focus { turn($0) } else { toggleControls() } })
                                 .frame(width: geometry.size.width, height: geometry.size.height)
-                                .clipped().id(ch)
+                                .clipped()
                         } else {
                             PageSpread(pages: pages, page: page,
                                        previous: page == 0 ? buffer.cached(ch - 1, metrics)?.pages : nil,
                                        next: page + 1 == pages.ranges.count ? buffer.cached(ch + 1, metrics)?.pages : nil,
                                        enteringBackwards: enteringBackwards, focus: focus, paper: paper,
                                        texture: texture, margin: margin,
-                                       annotate: annotate, turn: turn)
+                                       links: links, turn: turn)
                         }
                     }
                 }
@@ -191,19 +428,26 @@ struct ReaderView: View {
             warming?.cancel()
             if !loading { buffer.keep(around: ch, radius: 0) }
         }
-        .onAppear { restorePreferences() }
+        .onAppear { restorePreferences(); updateMarks() }
+        .onChange(of: store.state.notes) { updateMarks() }
+        .onChange(of: phase) { _, value in
+            if value != .active && scroll { capture.save() }
+        }
+        .overlay(alignment: .bottom) {
+            if !loading && failure == nil && !showingExcerpt && (endOfBook || showPrevious) { navigationHint }
+        }
+        .alert("已达到 2000 条记录上限，请先清理笔记或书签", isPresented: $limitAlert) { Button("知道了") {} }
         .task(id: request) { await load(request) }
         .task(id: phase) { await countTime() }
         .onDisappear {
+            if scroll { capture.save() }
             warming?.cancel()
             buffer.clear()
             syncPreferences()
             Task { await store.flush() }
         }
         .sheet(item: $sheet, onDismiss: {
-            quote = ""
-            thought = ""
-            originalQuote = ""
+            resetDraft()
             syncPreferences()
         }) { panel in
             NavigationStack {
@@ -215,6 +459,8 @@ struct ReaderView: View {
                     case .colors: colors
                     case .jump: jump
                     case .notes: notes
+                    case .search: searchPanel
+                    case .share: ExcerptPanel(title: book.t, chapter: selectedHeading, excerpt: selectedExcerpt)
                     }
                 }
                 .buttonStyle(.glacier)
@@ -312,6 +558,10 @@ struct ReaderView: View {
             ShareLink(item: book.t) { Glyph("share-2", 23).frame(width: 46, height: 44) }.accessibilityLabel("分享书名")
             Menu {
                 Button { sheet = .note } label: { Label("写笔记", image: "eb-square-pen") }.disabled(loading || failure != nil)
+                if !book.isAlbum {
+                    Button { sheet = .search } label: { Label("书内搜索", systemImage: "magnifyingglass") }
+                }
+                if trail.origin != nil { Button("返回原进度") { jumpBack() } }
                 Button { focus = true } label: { Label("专注阅读", image: "eb-maximize") }
                 if book.isAlbum { Button("恢复整页") { zoomReset = UUID() } }
             } label: { Glyph("ellipsis", 23).frame(width: 46, height: 44) }.accessibilityLabel("更多")
@@ -352,19 +602,20 @@ struct ReaderView: View {
                 Text("本书还没有笔记").foregroundStyle(paper.accent)
             }
             ForEach(store.state.notes.filter { $0.i == book.i }, id: \.self) { mark in
-                Button {
-                    sheet = nil
-                    if let content {
-                        let doc = Contents(chapters: toc, chapter: content, migration: migration)
-                        let point = doc.locate(mark, in: book)
-                        request = Destination(chapter: point.0, anchor: point.1)
-                    } else {
-                        request = Destination(chapter: mark.ch)
-                    }
-                } label: {
+                Button { openMark(mark) } label: {
                     let title = [mark.text, mark.quote, mark.heading].compactMap { $0 }.first { !$0.isEmpty }
                     Label(title ?? "第 \(mark.ch + 1) 章", image: mark.pin == true ? "eb-bookmark" : "eb-quote")
                         .lineLimit(3).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .swipeActions(allowsFullSwipe: false) {
+                    if mark.pin != true { Button("编辑") { editMark(mark) }.tint(.blue) }
+                    Button("删除", role: .destructive) { store.change { $0.notes.removeAll { $0 == mark } } }
+                }
+                .contextMenu {
+                    if mark.pin != true { Button("编辑笔记") { editMark(mark) } }
+                    if let value = mark.quote, !value.isEmpty {
+                        Button("分享书摘") { selectedHeading = mark.heading ?? heading; selectedExcerpt = value; sheet = .share }
+                    }
                 }
             }
         }.navigationTitle("笔记与书签").navigationBarTitleDisplayMode(.inline)
@@ -422,6 +673,7 @@ struct ReaderView: View {
     }
 
     private func navigate(_ destination: Destination) {
+        rememberPlace()
         sheet = nil
         focus = true
         request = destination
@@ -448,12 +700,23 @@ struct ReaderView: View {
                     .padding(.leading, 15).padding(.trailing, 6).frame(height: 44)
                     .background(paper.accent.opacity(0.08), in: Capsule()).padding(.horizontal, 18).padding(.top, 4)
                 }
+                if toc.count > 12 {
+                    HStack {
+                        Button("首章") { if let i = matches.first { proxy.scrollTo(i, anchor: .top) } }
+                        Spacer()
+                        Button("当前章节") { tocQuery = ""; proxy.scrollTo(ch, anchor: .center) }
+                        Spacer()
+                        Button("末章") { if let i = matches.last { proxy.scrollTo(i, anchor: .bottom) } }
+                    }.font(.subheadline).frame(height: 44).padding(.horizontal, 22)
+                }
                 List(matches, id: \.self) { index in
                     Button {
                         navigate(Destination(chapter: index))
                     } label: {
                         HStack {
-                            Text(toc[index].label).fontWeight(index == ch ? .semibold : .regular)
+                            let section = toc[index].label.range(of: #"^(第.{1,9}[卷部篇编]|卷[一二三四五六七八九十0-9])"#, options: .regularExpression) != nil
+                            Text(toc[index].label).fontWeight(index == ch || section ? .semibold : .regular)
+                                .padding(.leading, section ? 0 : 10)
                             Spacer(minLength: 4)
                             if index == ch { Glyph("book-open", 18) }
                         }.frame(minHeight: 32).contentShape(Rectangle())
@@ -543,7 +806,7 @@ struct ReaderView: View {
             VStack(spacing: 9) {
                 if book.isAlbum {
                     Button("恢复整页") { zoomReset = UUID(); sheet = nil }
-                    Text("双指缩放，拖动查看细节。")
+                    Text("双击放大或恢复整页，也可双指缩放。")
                 } else {
                     slider("字号", $fontSize, 15...32, 1)
                     spacingRow("行距", $lineHeight, start: 1.4, step: 0.15)
@@ -649,7 +912,8 @@ struct ReaderView: View {
         originalQuote = selection
         thought = ""
         if quick && !tooLong {
-            addNote(false)
+            guard addNote(false) else { resetDraft(); return }
+            resetDraft()
             quote = ""
             originalQuote = ""
             showingExcerpt = true
@@ -659,7 +923,7 @@ struct ReaderView: View {
         }
     }
 
-    private var draftChanged: Bool { !thought.isEmpty || quote != originalQuote }
+    private var draftChanged: Bool { thought != (editingMark?.text ?? "") || quote != originalQuote || lineStyle != initialStyle }
     private var tooLong: Bool { quote.unicodeScalars.count > 4000 || thought.unicodeScalars.count > 4000 }
     private var blankDraft: Bool {
         quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
@@ -670,14 +934,24 @@ struct ReaderView: View {
         Form {
             Section("摘录") { TextField("摘录", text: $quote, prompt: Text("长按正文选文，或在此输入").foregroundColor(paper.accent), axis: .vertical).lineLimit(1...5) }
             Section("笔记") { TextField("笔记", text: $thought, prompt: Text("写下你的想法").foregroundColor(paper.accent), axis: .vertical).lineLimit(4...10).focused($writing) }
+            if draftPassage != nil { Section("划线样式") { lineStyles } }
+            if let mark = editingMark {
+                Button("删除笔记和划线", role: .destructive) { confirmDelete = true }
+                    .confirmationDialog("删除这条笔记和划线？", isPresented: $confirmDelete) {
+                        Button("删除", role: .destructive) {
+                            store.change { $0.notes.removeAll { $0 == mark } }
+                            sheet = nil
+                        }
+                    }
+            }
             if tooLong { Text("摘录和笔记各限 4000 字，请缩短后保存。").foregroundStyle(paper.accent) }
-        }.navigationTitle("写笔记").navigationBarTitleDisplayMode(.inline)
+        }.navigationTitle(editingMark == nil ? "写笔记" : "编辑笔记").navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
-        .onAppear { originalQuote = quote; writing = !tooLong }
+        .onAppear { originalQuote = quote; writing = !tooLong && editingMark == nil }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("保存") {
-                    addNote(false)
+                    guard addNote(false) else { return }
                     sheet = nil
                     quote = ""
                     thought = ""
@@ -699,17 +973,31 @@ struct ReaderView: View {
         else { addNote(true) }
     }
 
-    private func addNote(_ pin: Bool) {
-        guard toc.indices.contains(ch) else { return }
-        let note = Mark(ch: ch, r: ratio, joined: true, toc: toc[ch].toc, i: book.i, heading: heading,
-                        text: pin ? "书签 · \(progress)%" : thought, quote: pin ? "" : quote, pin: pin)
-        store.change { if !$0.notes.contains(note) { $0.notes.insert(note, at: 0) } }
+    @discardableResult private func addNote(_ pin: Bool) -> Bool {
+        let index = pin ? ch : (draftChapter ?? ch)
+        guard toc.indices.contains(index) else { return false }
+        if store.state.notes.count >= 2000 && editingMark == nil { limitAlert = true; return false }
+        let location = pin ? nil : draftPassage
+        let offset = location?.offset ?? textOffset
+        let fraction = location.map { layoutFor(index)?.fraction($0.offset) ?? ratio } ?? ratio
+        var note = editingMark ?? Mark(ch: index, r: fraction, joined: true, toc: toc[index].toc,
+                                        i: book.i, heading: toc[index].heading, pin: pin, bodyOffset: offset)
+        note.text = pin ? "书签 · \(progress)%" : thought
+        note.quote = pin ? "" : quote
+        note.passage = location
+        note.inkStyle = location == nil ? nil : lineStyle
+        store.change { state in
+            if let editingMark, let old = state.notes.firstIndex(of: editingMark) {
+                state.notes[old] = note
+            } else if !state.notes.contains(note) { state.notes.insert(note, at: 0) }
+        }
+        return true
     }
 
     private func save() {
         guard !loading, failure == nil, toc.indices.contains(ch), store.reading?.id == reading.id else { return }
         let mark = Mark(ch: ch, r: ratio, joined: true, toc: toc[ch].toc, pct: progress,
-                        at: Int(Date.now.timeIntervalSince1970 * 1000))
+                        at: Int(Date.now.timeIntervalSince1970 * 1000), bodyOffset: textOffset)
         store.change { $0.pos[book.i] = mark }
     }
 
@@ -761,11 +1049,14 @@ struct ReaderView: View {
         if delta == 0 { toggleControls(); return }
         guard !loading else { return }
         failure = nil
+        focusRange = nil
+        showPrevious = false
         focus = true
         quote = ""
         if !book.isAlbum && !scroll && pages.ranges.indices.contains(page + delta) {
             page += delta
             ratio = pages.starts[page]
+            textOffset = max(0, pages.ranges[page].location - pages.header)
             save()
         } else if toc.indices.contains(ch + delta) {
             let index = ch + delta
@@ -795,6 +1086,10 @@ struct ReaderView: View {
             pages = result.pages
             ch = index
             ratio = anchor
+            textOffset = result.pages.bodyPosition(at: anchor)
+            focusRange = nil
+            reachedEnd = scroll && anchor >= 1
+            jumpID = UUID()
             page = result.pages.index(at: anchor)
             loading = false
             slow = false
@@ -849,7 +1144,24 @@ struct ReaderView: View {
                 try Task.checkCancellation()
                 guard request == target else { return }
                 if metrics != settings { continue }
+                let layout = result.pages
+                let initialMark = target.chapter == nil ? reading.mark : nil
+                let linked = target.passage ?? initialMark?.passage
+                var range = linked?.resolve(in: layout.bodyText)
+                var offset = range?.location ?? target.offset
+                if offset == nil && initialMark?.toc == toc[index].toc && initialMark?.ch == index {
+                    offset = initialMark?.bodyOffset
+                }
+                if let term = target.match, let start = offset,
+                   start >= 0, start <= layout.bodyText.length - term.utf16.count {
+                    let r = NSRange(location: start, length: term.utf16.count)
+                    if layout.bodyText.substring(with: r) == term { range = r }
+                }
+                if let offset, offset <= layout.bodyText.length && offset >= 0 { anchor = layout.fraction(offset) }
                 display(result, at: index, anchor: anchor, pageTurn: target.pageTurn)
+                focusRange = range
+                if let offset, offset >= 0, offset <= layout.bodyText.length { textOffset = offset }
+                if target.returning { trail.clear(); showPrevious = false }
                 break
             }
             save()
@@ -991,5 +1303,46 @@ private struct RenderedChapter: Sendable {
             if slots[index] === slot && generation == slot.generation { slots[index] = nil }
             throw error
         }
+    }
+}
+
+private struct ExcerptPanel: View {
+    let title: String
+    let chapter: String
+    let excerpt: String
+    @State private var card: Image?
+    private var message: String { excerpt + "\n\n——《" + title + "》 · " + chapter }
+    private var artwork: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            Text("“").font(.system(size: 58, weight: .bold, design: .serif)).frame(height: 30)
+                .foregroundStyle(Color(rgb: 0x4175A4))
+            Text(excerpt.prefix(240).description + (excerpt.count > 240 ? "…" : ""))
+                .font(.custom("SourceHanSerifCN-Medium", size: 20)).lineSpacing(10)
+                .fixedSize(horizontal: false, vertical: true)
+            Divider()
+            Text("《" + title + "》").font(.headline)
+            Text(chapter).font(.subheadline).foregroundStyle(Color(rgb: 0x465967))
+            Text("海盐阅读").font(.caption.weight(.medium)).tracking(3).foregroundStyle(Color(rgb: 0x4175A4))
+        }
+        .foregroundStyle(Color(rgb: 0x192A38)).padding(30).frame(width: 340, alignment: .leading)
+        .background(LinearGradient(colors: [Color(rgb: 0xE6F4FE), .white, Color(rgb: 0xF6EFE6)], startPoint: .topLeading, endPoint: .bottomTrailing))
+        .environment(\.colorScheme, .light)
+    }
+    var body: some View {
+        VStack(spacing: 16) {
+            ScrollView {
+                if let card { card.resizable().scaledToFit().frame(maxWidth: 340).clipShape(RoundedRectangle(cornerRadius: 16)) }
+                if excerpt.count > 240 { Text("图片仅展示前 240 字，分享文字可发送完整摘录。").font(.caption) }
+            }
+            HStack(spacing: 32) {
+                ShareLink(item: message) { Text("分享文字") }
+                if let card { ShareLink(item: card, preview: SharePreview(title, image: card)) { Text("分享图片") } }
+            }.frame(minHeight: 48)
+        }.padding(.horizontal, 20).navigationTitle("分享书摘").navigationBarTitleDisplayMode(.inline)
+            .task {
+                let renderer = ImageRenderer(content: artwork)
+                renderer.scale = 2
+                if let image = renderer.uiImage { card = Image(uiImage: image) }
+            }
     }
 }

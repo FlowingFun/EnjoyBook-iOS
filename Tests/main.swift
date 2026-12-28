@@ -123,3 +123,22 @@ let lines = try await loadIllustrations(pictures) { picture in
 }
 precondition(lines == [5: "last", 1: "a", 2: "b"])
 print("Ordered illustration loads passed")
+
+let duplicate = "月光落在海上。"
+let original = "😀第一节\n\(duplicate)\n另一段\n\(duplicate)天亮了。" as NSString
+let secondRange = original.range(of: duplicate, options: .backwards)
+let location = Passage(original, secondRange)
+precondition(location.resolve(in: original) == secondRange)
+let shifted = ("插入了一段文字。" + (original as String)) as NSString
+precondition(location.resolve(in: shifted) == shifted.range(of: duplicate, options: .backwards))
+precondition(location.resolve(in: "全新内容") == nil)
+let linked = Mark(ch: 1, r: 0.5, quote: duplicate, passage: location, inkStyle: 2)
+let restoredMark = try decoder.decode(Mark.self, from: encoder.encode(linked))
+precondition(restoredMark == linked)
+var history = ReadingTrail()
+history.remember(.init(chapter: 3, ratio: 0.1, offset: 29))
+history.remember(.init(chapter: 4, ratio: 0.6, offset: 9))
+precondition(history.origin?.offset == 29)
+history.clear()
+precondition(history.origin == nil)
+print("Passage anchors, repeated text, migration, UTF16 and jump return verified")
