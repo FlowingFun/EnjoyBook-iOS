@@ -340,7 +340,8 @@ extension ReaderView {
             for viewport in [CGSize(width: 280, height: 418), CGSize(width: 353, height: 678),
                              CGSize(width: 390, height: 776), CGSize(width: 724, height: 270)] {
                 guard let content else { preconditionFailure("No sample chapter") }
-                let result = Pages(content, images: [:], paper: paper, size: viewport)
+                let mixed = Chapter(ch: 0, heading: "序", body: ["「第 12 章……」“Hello!”", String(repeating: "https://example.org/antidisestablishmentarianism-1234567890", count: 4)] + content.body, images: nil)
+                let result = Pages(mixed, images: [:], paper: paper, size: viewport)
                 precondition(result.ranges.first?.location == 0 && result.ranges.last.map { NSMaxRange($0) } == result.text.length)
                 for i in result.ranges.indices {
                     let test = UITextView(usingTextLayoutManager: false)
@@ -389,7 +390,20 @@ extension ReaderView {
         }
         focus = ["readHei", "readSong", "readKai", "readXiaoWei", "readCream", "readMint", "readBlue", "readPink", "read", "read2", "readInk", "readInkNext", "readArt", "readInkArt"].contains(mode ?? "")
         switch mode {
-        case "readPageNote", "readScrollNote", "readExcerpt":
+        case "readSearch":
+            searchTerm = "海风"
+            searchResults = [BookHit(ch: 0, offset: 4, match: "海风", before: "天刚亮，", after: "从半开的窗户里吹进来。")]
+            sheet = .search
+        case "readReturn":
+            focus = true
+            rememberPlace()
+            page = 1
+            precondition(showPrevious && trail.origin?.chapter == 0)
+        case "readEnd":
+            focus = true
+            page = pages.ranges.count - 1
+            precondition(endOfBook)
+        case "readPageNote", "readScrollNote", "readExcerpt", "readShare", "readCross":
             guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { preconditionFailure() }
             func findText(_ view: UIView) -> UITextView? {
                 if let tv = view as? UITextView, tv.text.contains("天刚亮") { return tv }
@@ -404,9 +418,19 @@ extension ReaderView {
             let menu = coordinator.textView(tv, editMenuForTextIn: range, suggestedActions: [])
             let tools = menu?.children.first as? UIMenu
             let quick = mode == "readExcerpt"
-            guard let action = tools?.children[quick ? 1 : 0] as? UIAction else { preconditionFailure() }
+            let index = mode == "readShare" ? 3 : mode == "readCross" ? 4 : quick ? 1 : 0
+            guard let action = tools?.children[index] as? UIAction else { preconditionFailure() }
             UIButton(primaryAction: action).sendActions(for: .primaryActionTriggered)
-            if quick { precondition(showingExcerpt && quote.isEmpty && store.state.notes.first?.quote == selection) }
+            if mode == "readShare" { precondition(sheet == .share && selectedExcerpt == selection) }
+            else if mode == "readCross" {
+                precondition(tv.isScrollEnabled && NSMaxRange(tv.selectedRange) > pages.ranges[1].location)
+                precondition((tv.text as NSString).substring(with: tv.selectedRange).hasPrefix(selection))
+            } else if quick {
+                precondition(showingExcerpt && quote.isEmpty && store.state.notes.first?.quote == selection)
+                updateMarks()
+                try? await Task.sleep(for: .milliseconds(250))
+                precondition(coordinator.painted.count == 1)
+            }
             else { precondition(quote == selection && sheet == .note) }
         case "readNightFailure": failure = "暂时无法连接书库"
         case "readNightTheme": sheet = .colors
@@ -534,7 +558,7 @@ failures=0
 inkPages="readInk readInkNext readInkMenu readInkSettings readArt readInkArt"
 boundaryPages="readNightTheme readNightLive readDeepPatterns readDeepType readTurn readWarm readBack readNightNotes readDeepTOC readNightJump readDeepEditor readNightFailure"
 libraryPages="chartsBottom collectionBottom homeBottom libraryBottom shelfBottom adminBottom adminOpenBottom categoryAllBottom recentFilledBottom notesFilledBottom topicsBottom home homeHeld categories categoryBooks categoryAll admin adminOpen adminCode adminClosed adminRevoke selection shelf detail homeMiddle homeLast launch rank rankFilled avatar library navigation filtered profile login register recent recentFilled search empty topics charts collection authors notes notesFilled connectionError syncError"
-readerPages="read readHei readSong readKai readXiaoWei readPageNote readScrollNote readExcerpt read2 readMenu readMenuHeld readInkHeld readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
+readerPages="read readCross readSearch readReturn readEnd readShare readHei readSong readKai readXiaoWei readPageNote readScrollNote readExcerpt read2 readMenu readMenuHeld readInkHeld readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
 case "${GALLERY_SUITE:-all}" in
     library) pages="$libraryPages" ;;
     reader) pages="$readerPages" ;;

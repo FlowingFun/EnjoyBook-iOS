@@ -134,6 +134,14 @@ extension View {
 // Construct each independent TextKit stack on one worker thread. Only immutable
 // attributed content and integer ranges leave that worker, never the layout manager.
 final class Pages: @unchecked Sendable {
+    @MainActor private var anchors: [Passage:NSRange] = [:]
+    @MainActor func resolved(_ passage: Passage) -> NSRange? {
+        if let match = anchors[passage] { return match.location == NSNotFound ? nil : match }
+        let match = passage.resolve(in: bodyText)
+        if anchors.count >= 2048 { anchors.removeAll(keepingCapacity: true) }
+        anchors[passage] = match ?? NSRange(location: NSNotFound, length: 0)
+        return match
+    }
     private(set) var header = 0
     private(set) var bodyText: NSString = ""
     private(set) var separators: [Int] = []
@@ -332,7 +340,7 @@ struct PageSpread: View {
     var body: some View {
         let id = Leaf.ID(layout: ObjectIdentifier(pages), index: page)
         PageMotion(neighbors: neighbors, current: id, size: pages.size, enteringBackwards: enteringBackwards,
-                   focus: focus, selecting: selecting, paper: paper, texture: texture, margin: margin, turn: turn)
+                   canGoBack: links.chapter > 0, canAdvance: links.chapter + 1 < links.chapterCount, focus: focus, selecting: selecting, paper: paper, texture: texture, margin: margin, turn: turn)
             .onChange(of: id) { selecting = false }
             .task(id: id, priority: .utility) {
                 // Prepare the pages just outside the visible stack. Fast consecutive
@@ -356,6 +364,8 @@ private struct PageMotion: View {
     let current: Leaf.ID
     let size: CGSize
     let enteringBackwards: Bool
+    let canGoBack: Bool
+    let canAdvance: Bool
     let focus: Bool
     let selecting: Bool
     let paper: Paper
@@ -416,6 +426,15 @@ private struct PageMotion: View {
                     .onTapGesture { if !selecting { turn(focus ? 1 : 0) } }
             }.accessibilityHidden(true)
         }
+        .overlay {
+            if (displacement < -12 && canAdvance && neighbors.last?.offset != 1) ||
+                (displacement > 12 && canGoBack && neighbors.first?.offset != -1) {
+                Text(displacement < 0 ? "下一章" : "上一章")
+                    .font(.caption).padding(10).background(.regularMaterial, in: Capsule())
+                    .frame(maxWidth: .infinity, alignment: displacement < 0 ? .trailing : .leading)
+                    .padding(.horizontal, 8).allowsHitTesting(false)
+            }
+        }
         .simultaneousGesture(DragGesture(minimumDistance: 12)
             .updating($translation) { value, state, _ in
                 if !paper.eink && !reduceMotion && !selecting && abs(value.translation.width) > abs(value.translation.height) {
@@ -426,7 +445,7 @@ private struct PageMotion: View {
                 guard !selecting, abs(value.translation.width) > abs(value.translation.height) else { return }
                 let distance = value.translation.width
                 let projected = value.predictedEndTranslation.width
-                guard abs(distance) > width * 0.22 || abs(projected) > width * 0.35 else { return }
+                guard distance * projected > 0, abs(distance) > width * 0.22 || abs(projected) > width * 0.35 else { return }
                 turn(distance < 0 ? 1 : -1)
             })
         .animation(paper.eink || reduceMotion ? nil : .easeOut(duration: 0.22), value: current)
@@ -458,6 +477,7 @@ struct ReaderLinks {
         }
         return copy
     }
+    var chapterCount: Int
     var night: Bool
     var mono: Bool
     var capture: ScrollCapture
@@ -611,6 +631,11 @@ struct PageView: UIViewRepresentable {
         func record() {
             guard parent.scroll, !updating, let tv = view, let point = visiblePoint(),
                   let part = sections.first(where: { $0.chapter == point.chapter }) else { return }
+            if parent.links.preceding !== oldPrev || parent.links.following !== oldNext {
+                Task { @MainActor [weak self, weak tv] in
+                    if let self, let tv { self.render(tv) }
+                }
+            }
             let atEnd = tv.contentOffset.y + tv.bounds.height >= tv.contentSize.height - 1
             parent.links.move(part.chapter, max(0, point.local - part.layout.header), atEnd)
         }
@@ -631,7 +656,7 @@ struct PageView: UIViewRepresentable {
             for part in sections {
                 let base = part.origin + part.layout.header
                 for mark in links.marks[part.chapter] ?? [] {
-                    guard let anchor = mark.passage, let match = anchor.resolve(in: part.layout.bodyText) else { continue }
+                    guard let anchor = mark.passage, let match = part.layout.resolved(anchor) else { continue }
                     let start = base + match.location
                     let end = min(bounds.length, start + match.length)
                     guard end > max(0,start) else { continue }

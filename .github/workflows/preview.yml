@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(github.ref_name == 'main' && '["library","reader"]' || '["all"]') }}
+        suite: [library, reader]
     env:
       GALLERY_SUITE: ${{ matrix.suite }}
     steps:

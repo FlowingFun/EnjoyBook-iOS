@@ -85,7 +85,7 @@ struct ReaderView: View {
                     preceding: scroll ? buffer.cached(ch - 1, metrics)?.pages : nil,
                     following: scroll ? buffer.cached(ch + 1, metrics)?.pages : nil,
                     marks: highlights, focusRange: focusRange, offset: textOffset, jump: jumpID,
-                    night: paper.night, mono: paper.eink, capture: capture,
+                    chapterCount: toc.count, night: paper.night, mono: paper.eink, capture: capture,
                     choose: choose, edit: editMark, move: scrolled)
     }
 
@@ -227,17 +227,10 @@ struct ReaderView: View {
         VStack {
             HStack {
                 Glyph("search", 17)
-                TextField("搜本书正文", text: $searchTerm)
+                TextField("搜本书正文", text: Binding(get: { searchTerm }, set: setSearch))
                     .submitLabel(.search).onSubmit { findText() }
-                    .onChange(of: searchTerm) {
-                        searchTask?.cancel()
-                        searching = false
-                        searchResults = []
-                        searchCursor = nil
-                        searchMessage = ""
-                    }
                 if !searchTerm.isEmpty {
-                    Button { searchTerm = "" } label: { Glyph("x", 16).frame(width: 36, height: 44) }.accessibilityLabel("清空搜索")
+                    Button { setSearch("") } label: { Glyph("x", 16).frame(width: 36, height: 44) }.accessibilityLabel("清空搜索")
                 }
                 Button("搜索") { findText() }.disabled(searching)
             }.padding(.horizontal, 14).frame(height: 46).background(paper.accent.opacity(0.08), in: Capsule())
@@ -258,7 +251,7 @@ struct ReaderView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 7) {
                             if toc.indices.contains(hit.ch) { Text(toc[hit.ch].heading).font(.caption).foregroundStyle(paper.accent) }
-                            Text(hit.before + hit.match + hit.after).font(.body).lineLimit(4)
+                            (Text(hit.before) + Text(hit.match).bold().foregroundColor(paper.accent) + Text(hit.after)).font(.body).lineLimit(4)
                         }.padding(.vertical, 4)
                     }
                 }
@@ -269,28 +262,24 @@ struct ReaderView: View {
             .onDisappear { searchTask?.cancel(); searching = false }
     }
 
-    private var navigationHint: some View {
-        HStack {
-            if showPrevious && trail.origin != nil {
-                HStack(spacing: 4) {
-                    Button("返回原进度") { jumpBack() }.padding(.leading, 12)
-                    Button { trail.clear(); showPrevious = false } label: { Glyph("x", 13).frame(width: 36, height: 44) }
-                        .accessibilityLabel("关闭返回提示")
-                }.readerBar(paper)
-            }
-            Spacer()
-            if endOfBook {
-                Button("全书完 · 返回") { dismiss() }.padding(.horizontal, 12).frame(height: 44).readerBar(paper)
-            }
-        }.font(.footnote).foregroundStyle(Color(uiColor: paper.ink))
-            .padding(.horizontal, 16).padding(.bottom, focus ? 32 : 86)
+    private func exitReader() {
+        if scroll { capture.save() }
+        dismiss()
+    }
+    private func setSearch(_ value: String) {
+        searchTask?.cancel()
+        searchTerm = value
+        searching = false
+        searchResults = []
+        searchCursor = nil
+        searchMessage = ""
     }
     private var endOfBook: Bool {
         hasPage && !loading && ch == toc.count - 1 && (book.isAlbum || (scroll ? reachedEnd : page == pages.ranges.count - 1))
     }
 
     private struct Destination: Equatable {
-        let id = UUID()
+        var id = UUID()
         var chapter: Int?
         var anchor = 0.0
         var pageTurn = false
@@ -329,7 +318,7 @@ struct ReaderView: View {
                         } description: {
                             Text(failure)
                         } actions: {
-                            Button("重试") { request = Destination(chapter: request.chapter, anchor: request.anchor, pageTurn: request.pageTurn) }
+                            Button("重试") { request.id = UUID() }
                         }
                     } else if loading && !hasPage { ProgressView() }
                     else if let plate {
@@ -364,6 +353,15 @@ struct ReaderView: View {
                 }
                 Spacer()
                 if let issue = store.syncIssue { Text(issue).lineLimit(1) }
+                else if showPrevious && trail.origin != nil {
+                    Button("返回原进度") { jumpBack() }.foregroundStyle(paper.accent)
+                    Button { showPrevious = false } label: { Glyph("x", 12).frame(width: 36, height: 36) }
+                        .accessibilityLabel("关闭返回提示")
+                } else if endOfBook {
+                    Button("全书完 · 返回") { exitReader() }
+                } else if !book.isAlbum && !scroll && page == pages.ranges.count - 1 {
+                    Button("下一章 ›") { turn(1) }
+                }
                 Spacer()
                 Button("\(progress)%") { toggleControls() }
             }
@@ -391,7 +389,7 @@ struct ReaderView: View {
                 if let failure {
                     HStack {
                         Text(failure).lineLimit(2).foregroundStyle(Color(uiColor: paper.ink))
-                        Button("重试") { request = Destination(chapter: request.chapter, anchor: request.anchor, pageTurn: request.pageTurn) }
+                        Button("重试") { request.id = UUID() }
                         Button("取消") { self.failure = nil }
                     }.font(.footnote).padding(12).readerBar(paper).padding(.bottom, 84)
                 } else if showingExcerpt {
@@ -417,7 +415,7 @@ struct ReaderView: View {
         .onChange(of: autoNight) { _, enabled in
             if enabled { theme = systemScheme == .dark ? nightPaper : dayPaper }
         }
-        .accessibilityAction(.escape) { dismiss() }
+        .accessibilityAction(.escape) { exitReader() }
         .task(id: excerptFeedback) {
             guard showingExcerpt else { return }
             do { try await Task.sleep(for: .seconds(1.4)) } catch { return }
@@ -432,9 +430,6 @@ struct ReaderView: View {
         .onChange(of: store.state.notes) { updateMarks() }
         .onChange(of: phase) { _, value in
             if value != .active && scroll { capture.save() }
-        }
-        .overlay(alignment: .bottom) {
-            if !loading && failure == nil && !showingExcerpt && (endOfBook || showPrevious) { navigationHint }
         }
         .alert("已达到 2000 条记录上限，请先清理笔记或书签", isPresented: $limitAlert) { Button("知道了") {} }
         .task(id: request) { await load(request) }
@@ -542,7 +537,7 @@ struct ReaderView: View {
 
     private var header: some View {
         HStack(spacing: 0) {
-            Button { dismiss() } label: { Glyph("chevron-left", 24).frame(width: 46, height: 44) }.accessibilityLabel("返回")
+            Button { exitReader() } label: { Glyph("chevron-left", 24).frame(width: 46, height: 44) }.accessibilityLabel("返回")
             Text(heading).font(.system(size: 14, weight: .medium)).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading).clipped()
             Button { store.toggle(book) } label: {
