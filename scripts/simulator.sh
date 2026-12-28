@@ -449,7 +449,7 @@ extension ReaderView {
         case "readPageNote", "readScrollNote", "readExcerpt", "readShare", "readCross":
             guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { preconditionFailure() }
             func findText(_ view: UIView) -> UITextView? {
-                if let tv = view as? UITextView, tv.text.contains("天刚亮") { return tv }
+                if let tv = view as? UITextView, tv.text.contains("清晨的海岸") && tv.text.contains("天刚亮") { return tv }
                 for v in view.subviews { if let result = findText(v) { return result } }
                 return nil
             }
@@ -482,6 +482,10 @@ extension ReaderView {
                 precondition(store.state.notes.filter { $0.passage == passage }.count == 1)
                 precondition(store.state.notes.first?.inkStyle == 1)
                 sheet = nil
+                try? await Task.sleep(for: .milliseconds(500))
+                precondition(passage.offset == 0)
+                let style = tv.textStorage.attribute(.underlineStyle, at: range.location, effectiveRange: nil) as? NSNumber
+                precondition(style?.intValue == NSUnderlineStyle.single.union(.patternDash).rawValue)
             }
             else { precondition(quote == selection && sheet == .note) }
         case "readNightFailure": failure = "暂时无法连接书库"
@@ -612,6 +616,7 @@ boundaryPages="readNightTheme readNightLive readDeepPatterns readDeepType readTu
 libraryPages="chartsBottom collectionBottom homeBottom libraryBottom shelfBottom adminBottom adminOpenBottom categoryAllBottom recentFilledBottom notesFilledBottom topicsBottom home homeHeld categories categoryBooks categoryAll admin adminOpen adminCode adminClosed adminRevoke selection shelf detail homeMiddle homeLast launch rank rankFilled avatar library navigation filtered profile login register recent recentFilled search empty topics charts collection authors notes notesFilled connectionError syncError"
 readerPages="read readWindow readLocation readZoom readCross readSearch readReturn readEnd readShare readHei readSong readKai readXiaoWei readPageNote readScrollNote readExcerpt read2 readMenu readMenuHeld readInkHeld readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
 case "${GALLERY_SUITE:-all}" in
+    selection) pages="readExcerpt readCross readPageNote readScrollNote readShare" ;;
     library) pages="$libraryPages" ;;
     reader) pages="$readerPages" ;;
     *) pages="$libraryPages $readerPages" ;;

@@ -3,16 +3,20 @@ on:
   push:
     branches: [main, 'codex/ios-*']
   workflow_dispatch:
+    inputs:
+      selection:
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   preview:
     runs-on: macos-26-intel
-    timeout-minutes: 38
+    timeout-minutes: 48
     strategy:
       fail-fast: false
       matrix:
-        suite: [reader, library]
+        suite: ${{ fromJSON(inputs.selection && '["selection"]' || '["reader","library"]') }}
     env:
       GALLERY_SUITE: ${{ matrix.suite }}
     steps:
