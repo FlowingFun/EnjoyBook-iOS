@@ -1,6 +1,10 @@
 name: Simulator frame timings
 on:
   workflow_dispatch:
+    inputs:
+      base:
+        description: Compare with commit
+        default: HEAD^
   push:
     branches: [perf/motion]
 permissions:
@@ -15,7 +19,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Compare release builds
+        env:
+          BASE: ${{ inputs.base }}
         run: |
           XCODE_APP=$(ls -d /Applications/Xcode*.app | sort -V | tail -n 1)
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
-          bash scripts/motion.sh 2b1d171
+          bash scripts/motion.sh "$BASE"

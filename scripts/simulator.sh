@@ -241,6 +241,19 @@ extension ReaderView {
 
     private func sampleChapter() async {
         var images: [Int: ReaderImage] = [:]
+        if request.chapter != nil, ProcessInfo.processInfo.environment["SCREEN"] == "readLocation" {
+            await load(request)
+            precondition(failure == nil && !loading && ch == 0)
+            if request.returning {
+                precondition(page == 0 && trail.origin == nil && focusRange == nil)
+                await galleryReady()
+            } else {
+                precondition(page > 0 && focusRange?.location == request.offset)
+                try? await Task.sleep(for: .milliseconds(250))
+                jumpBack()
+            }
+            return
+        }
         if request.chapter == 1 {
             let previous = pages
             let observer = Task {
@@ -259,7 +272,7 @@ extension ReaderView {
         }
         let mode = ProcessInfo.processInfo.environment["SCREEN"]
         face = ["readHei": ReaderFace.hei, "readSong": .song, "readKai": .kai, "readXiaoWei": .xiaoWei][mode ?? ""] ?? .system
-        scroll = mode == "readScrollNote"
+        scroll = mode == "readScrollNote" || mode == "readWindow"
         let ink = mode?.hasPrefix("readInk") == true
         theme = ink ? 4 : 0
         if mode?.hasPrefix("readNight") == true { theme = 2 }
@@ -390,6 +403,36 @@ extension ReaderView {
         }
         focus = ["readHei", "readSong", "readKai", "readXiaoWei", "readCream", "readMint", "readBlue", "readPink", "read", "read2", "readInk", "readInkNext", "readArt", "readInkArt"].contains(mode ?? "")
         switch mode {
+        case "readLocation":
+            let hit = pages.bodyText.range(of: "海风", options: .backwards)
+            precondition(hit.location != NSNotFound)
+            navigate(Destination(chapter: 0, offset: hit.location, match: "海风"))
+            return
+        case "readWindow":
+            focus = true
+            toc.append(ChapterInfo(heading: "第二章　出海", label: "第二章", offset: 1000, n: 750, toc: 1, bodyStart: nil))
+            _ = try! await prepare(1, metrics)
+            try? await Task.sleep(for: .milliseconds(550))
+            guard let driver = capture.coordinator, let tv = driver.view else { preconditionFailure("No scroll view") }
+            precondition(driver.sections.count == 2 && tv.text.contains("出海"))
+            tv.setContentOffset(CGPoint(x: 0, y: 190), animated: false)
+            capture.save()
+            precondition(ch == 0 && (textOffset ?? 0) > 0)
+            tv.setContentOffset(CGPoint(x: 0, y: tv.contentSize.height - tv.bounds.height), animated: false)
+            capture.save()
+            precondition(ch == 1 && endOfBook)
+        case "readZoom":
+            let driver = PlateView.Coordinator(turn: { _ in })
+            let view = UIScrollView(frame: CGRect(x: 0, y: 0, width: 300, height: 500))
+            view.delegate = driver
+            driver.page.frame = view.bounds
+            view.addSubview(driver.page)
+            view.contentSize = view.bounds.size
+            view.maximumZoomScale = 5
+            driver.zoomAtPoint(view, at: CGPoint(x: 160,y: 220), animated: false)
+            precondition(abs(view.zoomScale - 2.5) < 0.01)
+            driver.zoomAtPoint(view, at: .zero, animated: false)
+            precondition(view.zoomScale == 1)
         case "readSearch":
             searchTerm = "海风"
             searchResults = [BookHit(ch: 0, offset: 4, match: "海风", before: "天刚亮，", after: "从半开的窗户里吹进来。")]
@@ -430,6 +473,15 @@ extension ReaderView {
                 updateMarks()
                 try? await Task.sleep(for: .milliseconds(250))
                 precondition(coordinator.painted.count == 1)
+                let mark = coordinator.painted[0].1
+                guard let passage = mark.passage else { preconditionFailure("No anchor") }
+                choose(0, passage, selection, .excerpt)
+                precondition(editingMark == mark && sheet == .note)
+                lineStyle = 1
+                precondition(addNote(false))
+                precondition(store.state.notes.filter { $0.passage == passage }.count == 1)
+                precondition(store.state.notes.first?.inkStyle == 1)
+                sheet = nil
             }
             else { precondition(quote == selection && sheet == .note) }
         case "readNightFailure": failure = "暂时无法连接书库"
@@ -558,7 +610,7 @@ failures=0
 inkPages="readInk readInkNext readInkMenu readInkSettings readArt readInkArt"
 boundaryPages="readNightTheme readNightLive readDeepPatterns readDeepType readTurn readWarm readBack readNightNotes readDeepTOC readNightJump readDeepEditor readNightFailure"
 libraryPages="chartsBottom collectionBottom homeBottom libraryBottom shelfBottom adminBottom adminOpenBottom categoryAllBottom recentFilledBottom notesFilledBottom topicsBottom home homeHeld categories categoryBooks categoryAll admin adminOpen adminCode adminClosed adminRevoke selection shelf detail homeMiddle homeLast launch rank rankFilled avatar library navigation filtered profile login register recent recentFilled search empty topics charts collection authors notes notesFilled connectionError syncError"
-readerPages="read readCross readSearch readReturn readEnd readShare readHei readSong readKai readXiaoWei readPageNote readScrollNote readExcerpt read2 readMenu readMenuHeld readInkHeld readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
+readerPages="read readWindow readLocation readZoom readCross readSearch readReturn readEnd readShare readHei readSong readKai readXiaoWei readPageNote readScrollNote readExcerpt read2 readMenu readMenuHeld readInkHeld readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
 case "${GALLERY_SUITE:-all}" in
     library) pages="$libraryPages" ;;
     reader) pages="$readerPages" ;;

@@ -105,9 +105,9 @@ struct ReaderView: View {
             prefetch()
         }
         if changed || textOffset != offset { focusRange = nil }
-        reachedEnd = atEnd && chapter == toc.count - 1
+        reachedEnd = atEnd
         textOffset = offset
-        ratio = reachedEnd ? 1 : layout.fraction(offset)
+        ratio = reachedEnd && chapter == toc.count - 1 ? 1 : layout.fraction(offset)
         page = layout.index(at: ratio)
         save()
     }
@@ -185,7 +185,15 @@ struct ReaderView: View {
                 Button { lineStyle = style } label: {
                     VStack(spacing: 4) {
                         Text(["实线","虚线","双线"][style]).font(.subheadline)
-                        Rectangle().fill(paper.eink ? Color.gray : [Color.blue,.orange,.teal][style]).frame(height: 2)
+                        Canvas { context, size in
+                            let color = paper.eink ? Color.gray : [Color.blue,.orange,.teal][style]
+                            for y in (style == 2 ? [CGFloat(1), 4] : [CGFloat(2.5)]) {
+                                var path = Path()
+                                path.move(to: CGPoint(x: 0, y: y))
+                                path.addLine(to: CGPoint(x: size.width, y: y))
+                                context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: style == 1 ? [5, 3] : []))
+                            }
+                        }.frame(width: 36, height: 5)
                     }.padding(10).frame(maxWidth: .infinity)
                         .background(paper.accent.opacity(lineStyle == style ? 0.18 : 0.04), in: RoundedRectangle(cornerRadius: 10))
                         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(paper.accent.opacity(lineStyle == style ? 1 : 0.15)))
@@ -359,7 +367,7 @@ struct ReaderView: View {
                         .accessibilityLabel("关闭返回提示")
                 } else if endOfBook {
                     Button("全书完 · 返回") { exitReader() }
-                } else if !book.isAlbum && !scroll && page == pages.ranges.count - 1 {
+                } else if !book.isAlbum && (scroll ? reachedEnd : page == pages.ranges.count - 1) {
                     Button("下一章 ›") { turn(1) }
                 }
                 Spacer()
@@ -437,12 +445,13 @@ struct ReaderView: View {
         .onDisappear {
             if scroll { capture.save() }
             warming?.cancel()
+            searchTask?.cancel()
             buffer.clear()
             syncPreferences()
             Task { await store.flush() }
         }
         .sheet(item: $sheet, onDismiss: {
-            resetDraft()
+            if sheet == nil { resetDraft() }
             syncPreferences()
         }) { panel in
             NavigationStack {
@@ -687,9 +696,6 @@ struct ReaderView: View {
                         if !tocQuery.isEmpty {
                             Button { tocQuery = "" } label: { Glyph("x", 16).frame(width: 40, height: 44) }
                                 .accessibilityLabel("清空")
-                        } else {
-                            Button("当前") { proxy.scrollTo(ch, anchor: .center) }
-                                .font(.subheadline.weight(.medium)).frame(minWidth: 44, minHeight: 44)
                         }
                     }
                     .padding(.leading, 15).padding(.trailing, 6).frame(height: 44)
@@ -819,6 +825,7 @@ struct ReaderView: View {
                     Spacer()
                     if !book.isAlbum {
                         Button {
+                            if scroll { capture.save() }
                             scroll.toggle()
                             focus = true
                             sheet = nil
@@ -938,6 +945,9 @@ struct ReaderView: View {
                             sheet = nil
                         }
                     }
+            }
+            if store.state.notes.count >= 2000 && editingMark == nil {
+                Text("已达到 2000 条记录上限，请先清理笔记或书签。").foregroundStyle(paper.accent)
             }
             if tooLong { Text("摘录和笔记各限 4000 字，请缩短后保存。").foregroundStyle(paper.accent) }
         }.navigationTitle(editingMark == nil ? "写笔记" : "编辑笔记").navigationBarTitleDisplayMode(.inline)
@@ -1311,12 +1321,12 @@ private struct ExcerptPanel: View {
         VStack(alignment: .leading, spacing: 24) {
             Text("“").font(.system(size: 58, weight: .bold, design: .serif)).frame(height: 30)
                 .foregroundStyle(Color(rgb: 0x4175A4))
-            Text(excerpt.prefix(240).description + (excerpt.count > 240 ? "…" : ""))
+            Text(excerpt.prefix(240).split(whereSeparator: { $0.isNewline }).joined(separator: " ") + (excerpt.count > 240 ? "…" : ""))
                 .font(.custom("SourceHanSerifCN-Medium", size: 20)).lineSpacing(10)
                 .fixedSize(horizontal: false, vertical: true)
             Divider()
-            Text("《" + title + "》").font(.headline)
-            Text(chapter).font(.subheadline).foregroundStyle(Color(rgb: 0x465967))
+            Text("《" + title + "》").font(.headline).lineLimit(3)
+            Text(chapter).font(.subheadline).lineLimit(3).foregroundStyle(Color(rgb: 0x465967))
             Text("海盐阅读").font(.caption.weight(.medium)).tracking(3).foregroundStyle(Color(rgb: 0x4175A4))
         }
         .foregroundStyle(Color(rgb: 0x192A38)).padding(30).frame(width: 340, alignment: .leading)

@@ -637,7 +637,12 @@ struct PageView: UIViewRepresentable {
                 }
             }
             let atEnd = tv.contentOffset.y + tv.bounds.height >= tv.contentSize.height - 1
-            parent.links.move(part.chapter, max(0, point.local - part.layout.header), atEnd)
+            if atEnd, let last = sections.last, last.chapter > part.chapter {
+                // A final short chapter may never reach the top of the viewport.
+                parent.links.move(last.chapter, 0, true)
+            } else {
+                parent.links.move(part.chapter, max(0, point.local - part.layout.header), atEnd)
+            }
         }
 
         private func paint() {
@@ -713,6 +718,7 @@ struct PageView: UIViewRepresentable {
                 guard let self, let tv = self.view, (tv.selectedRange.length > 0) == active else { return }
                 self.parent.selectionChanged(active)
                 if !active && self.expanded { self.restorePage() }
+                if !active && self.parent.scroll { self.render(tv) }
             }
         }
         private func stopEdge() {
@@ -817,11 +823,15 @@ struct PlateView: UIViewRepresentable {
     let size: CGSize
     let turn: (Int) -> Void
     func makeCoordinator() -> Coordinator { Coordinator(turn: turn) }
-    @MainActor final class Coordinator: NSObject, UIScrollViewDelegate {
+    @MainActor final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate {
         let page = UIImageView()
         var turn: (Int) -> Void
         init(turn: @escaping (Int) -> Void) { self.turn = turn }
 
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let view = gestureRecognizer.view as? UIScrollView else { return false }
+            return view.zoomScale == 1 && !view.isZooming
+        }
         @objc func swipe(_ gesture: UISwipeGestureRecognizer) {
             guard let view = gesture.view as? UIScrollView, view.zoomScale == 1, !view.isZooming else { return }
             turn(gesture.direction == .left ? 1 : -1)
@@ -829,11 +839,13 @@ struct PlateView: UIViewRepresentable {
         @objc func toggle() { turn(0) }
         @objc func zoom(_ gesture: UITapGestureRecognizer) {
             guard let view = gesture.view as? UIScrollView else { return }
-            if view.zoomScale > 1.01 { view.setZoomScale(1, animated: !UIAccessibility.isReduceMotionEnabled); return }
-            let point = gesture.location(in: page)
+            zoomAtPoint(view, at: gesture.location(in: page), animated: !UIAccessibility.isReduceMotionEnabled)
+        }
+        func zoomAtPoint(_ view: UIScrollView, at point: CGPoint, animated: Bool) {
+            if view.zoomScale > 1.01 { view.setZoomScale(1, animated: animated); return }
             let w = view.bounds.width / 2.5, h = view.bounds.height / 2.5
             view.zoom(to: CGRect(x: point.x - w/2, y: point.y - h/2, width: w, height: h),
-                      animated: !UIAccessibility.isReduceMotionEnabled)
+                      animated: animated)
         }
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { page }
     }
@@ -853,6 +865,7 @@ struct PlateView: UIViewRepresentable {
             let gesture = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.swipe))
             gesture.direction = direction
             gesture.numberOfTouchesRequired = 1
+            gesture.delegate = context.coordinator
             view.addGestureRecognizer(gesture)
         }
         context.coordinator.page.contentMode = .scaleAspectFit
