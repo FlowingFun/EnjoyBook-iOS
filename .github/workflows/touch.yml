@@ -1,5 +1,7 @@
 name: Reader touch
-on: workflow_dispatch
+on:
+  push:
+    branches: [reader/touch-130]
 permissions:
   contents: read
 jobs:
