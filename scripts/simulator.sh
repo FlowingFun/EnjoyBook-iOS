@@ -457,7 +457,21 @@ extension ReaderView {
             let selection = "天刚亮，海风从半开的窗户里吹进来。"
             let range = (tv.text as NSString).range(of: selection)
             precondition(tv.isSelectable && tv.isScrollEnabled == scroll && range.location != NSNotFound)
+            let initialFocus = focus
+            let initialPage = page
+            tv.becomeFirstResponder()
             tv.selectedRange = range
+            coordinator.textViewDidChangeSelection(tv)
+            coordinator.startedWithSelection = true
+            coordinator.handleTap(at: CGPoint(x: tv.bounds.maxX - 4, y: tv.bounds.maxY - 16))
+            precondition(tv.selectedRange.length == 0 && !tv.isFirstResponder && !coordinator.selectionActive)
+            precondition(focus == initialFocus && page == initialPage && sheet == nil)
+            tv.selectedRange = range
+            coordinator.textViewDidChangeSelection(tv)
+            precondition(capture.dismissSelection() && !capture.dismissSelection())
+            precondition(tv.selectedRange.length == 0 && sheet == nil)
+            tv.selectedRange = range
+            coordinator.textViewDidChangeSelection(tv)
             let menu = coordinator.textView(tv, editMenuForTextIn: range, suggestedActions: [])
             let tools = menu?.children.first as? UIMenu
             let quick = mode == "readExcerpt"
@@ -468,6 +482,9 @@ extension ReaderView {
             else if mode == "readCross" {
                 precondition(tv.isScrollEnabled && NSMaxRange(tv.selectedRange) > pages.ranges[1].location)
                 precondition((tv.text as NSString).substring(with: tv.selectedRange).hasPrefix(selection))
+                precondition(capture.dismissSelection())
+                precondition(!tv.isScrollEnabled && !coordinator.expanded && tv.selectedRange.length == 0)
+                precondition(page == initialPage && focus == initialFocus)
             } else if quick {
                 precondition(showingExcerpt && quote.isEmpty && store.state.notes.first?.quote == selection)
                 updateMarks()

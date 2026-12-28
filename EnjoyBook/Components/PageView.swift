@@ -343,7 +343,7 @@ struct PageSpread: View {
     var body: some View {
         let id = Leaf.ID(layout: ObjectIdentifier(pages), index: page)
         PageMotion(neighbors: neighbors, current: id, size: pages.size, enteringBackwards: enteringBackwards,
-                   canGoBack: links.chapter > 0, canAdvance: links.chapter + 1 < links.chapterCount, focus: focus, selecting: selecting, paper: paper, texture: texture, margin: margin, turn: turn)
+                   canGoBack: links.chapter > 0, canAdvance: links.chapter + 1 < links.chapterCount, focus: focus, selecting: selecting, capture: links.capture, paper: paper, texture: texture, margin: margin, turn: turn)
             .onChange(of: id) { selecting = false }
             .task(id: id, priority: .utility) {
                 // Prepare the pages just outside the visible stack. Fast consecutive
@@ -371,6 +371,7 @@ private struct PageMotion: View {
     let canAdvance: Bool
     let focus: Bool
     let selecting: Bool
+    let capture: ScrollCapture
     let paper: Paper
     let texture: Int
     let margin: CGFloat
@@ -423,10 +424,10 @@ private struct PageMotion: View {
         .overlay {
             HStack(spacing: 0) {
                 Color.clear.frame(width: margin).contentShape(Rectangle())
-                    .onTapGesture { if !selecting { turn(focus ? -1 : 0) } }
+                    .onTapGesture { if !capture.dismissSelection() && !selecting { turn(focus ? -1 : 0) } }
                 Spacer()
                 Color.clear.frame(width: margin).contentShape(Rectangle())
-                    .onTapGesture { if !selecting { turn(focus ? 1 : 0) } }
+                    .onTapGesture { if !capture.dismissSelection() && !selecting { turn(focus ? 1 : 0) } }
             }.accessibilityHidden(true)
         }
         .overlay {
@@ -491,6 +492,12 @@ struct ReaderLinks {
 
 @MainActor final class ScrollCapture {
     weak var coordinator: PageView.Coordinator?
+    weak var selectionOwner: PageView.Coordinator?
+    @discardableResult func dismissSelection() -> Bool {
+        guard let owner = selectionOwner else { return false }
+        owner.clearSelection()
+        return true
+    }
     func save() { coordinator?.record() }
 }
 
@@ -525,6 +532,7 @@ struct PageView: UIViewRepresentable {
         track.cancelsTouchesInView = false
         track.delegate = context.coordinator
         view.addGestureRecognizer(track)
+        tap.delegate = context.coordinator
         tap.cancelsTouchesInView = false
         view.addGestureRecognizer(tap)
         return view
@@ -558,6 +566,7 @@ struct PageView: UIViewRepresentable {
         var expanded = false
         var updating = false
         var ignoreTap = false
+        var startedWithSelection = false
         var selectionActive = false
         var edgeTask: Task<Void,Never>?
         var direction = 0
@@ -580,7 +589,10 @@ struct PageView: UIViewRepresentable {
                 updating = true
                 defer { updating = false }
                 let keep = parent.scroll && !jump ? visiblePoint() : nil
-                if changed { expanded = false; selectionActive = false; stopEdge() }
+                if changed {
+                    if links.capture.selectionOwner === self { links.capture.selectionOwner = nil }
+                    expanded = false; selectionActive = false; stopEdge()
+                }
                 lastText = parent.text
                 oldJump = links.jump
                 oldPrev = links.preceding
@@ -702,12 +714,46 @@ struct PageView: UIViewRepresentable {
             guard parent.scroll, let tv = view, tv.selectedRange.length == 0, !ignoreTap else { return }
             parent.turn(gesture.direction == .left ? 1 : -1)
         }
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            // UIKit may collapse the selection before delivering the reader tap.
+            if recognizer is UITapGestureRecognizer {
+                startedWithSelection = selectionActive || (view?.selectedRange.length ?? 0) > 0
+            }
+            return true
+        }
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-            gestureRecognizer is UILongPressGestureRecognizer || otherGestureRecognizer is UILongPressGestureRecognizer
+            gestureRecognizer is UILongPressGestureRecognizer || otherGestureRecognizer is UILongPressGestureRecognizer ||
+                (startedWithSelection && otherGestureRecognizer is UITapGestureRecognizer)
+        }
+        func clearSelection() {
+            stopEdge()
+            if parent.links.capture.selectionOwner === self { parent.links.capture.selectionOwner = nil }
+            guard let tv = view else { return }
+            updating = true
+            if tv.selectedRange.length > 0 {
+                tv.selectedRange = NSRange(location: tv.selectedRange.location, length: 0)
+            }
+            tv.resignFirstResponder()
+            updating = false
+            selectionActive = false
+            parent.selectionChanged(false)
+            if expanded { restorePage() }
+            else if parent.scroll { render(tv) }
         }
         @objc func tap(_ gesture: UITapGestureRecognizer) {
-            guard let tv = view, tv.selectedRange.length == 0, !ignoreTap, !expanded else { return }
-            let point = gesture.location(in: tv)
+            guard let tv = view else { return }
+            handleTap(at: gesture.location(in: tv))
+        }
+        func handleTap(at point: CGPoint) {
+            guard let tv = view else { return }
+            if startedWithSelection {
+                startedWithSelection = false
+                if let selection = tv.selectedTextRange, !selection.isEmpty,
+                   tv.selectionRects(for: selection).contains(where: { $0.rect.contains(point) }) { return }
+                clearSelection()
+                return
+            }
+            guard tv.selectedRange.length == 0, !ignoreTap, !expanded else { return }
             if !painted.isEmpty {
                 let i = tv.layoutManager.characterIndex(for: point, in: tv.textContainer, fractionOfDistanceBetweenInsertionPoints: nil)
                 if let found = painted.first(where: { NSLocationInRange(i, $0.0) }) {
@@ -728,6 +774,8 @@ struct PageView: UIViewRepresentable {
             if !active { stopEdge() }
             guard selectionActive != active else { return }
             selectionActive = active
+            if active { parent.links.capture.selectionOwner = self }
+            else if parent.links.capture.selectionOwner === self { parent.links.capture.selectionOwner = nil }
             Task { @MainActor [weak self] in
                 guard let self, let tv = self.view, (tv.selectedRange.length > 0) == active else { return }
                 self.parent.selectionChanged(active)
@@ -810,7 +858,7 @@ struct PageView: UIViewRepresentable {
                 UIAction(title: title) { [weak self, weak tv] _ in
                     guard let self, let tv, tv.window != nil, tv.selectedRange == range else { return }
                     let choose = self.parent.links.choose
-                    tv.selectedRange = NSRange(location: range.location, length: 0)
+                    self.clearSelection()
                     choose(part.chapter, anchor, quote, intent)
                 }
             }

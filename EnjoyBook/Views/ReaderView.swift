@@ -474,6 +474,8 @@ struct ReaderView: View {
         .tint(paper.accent)
         .background {
             paper.surface(texture: texture).ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { capture.dismissSelection() }
         }
         .overlay { Color.black.opacity(shade).ignoresSafeArea().allowsHitTesting(false) }
         .preferredColorScheme(autoNight ? nil : (paper.night ? .dark : .light))
@@ -499,6 +501,9 @@ struct ReaderView: View {
             if !loading { buffer.keep(around: ch, radius: 0) }
         }
         .onAppear { restorePreferences(); updateMarks() }
+        .onChange(of: sheet) { _, panel in
+            if panel != nil { capture.dismissSelection() }
+        }
         .onChange(of: store.state.notes) { updateMarks() }
         .onChange(of: phase) { _, value in
             if value != .active && scroll { capture.save() }
@@ -558,6 +563,7 @@ struct ReaderView: View {
     }
 
     private func toggleControls() {
+        if capture.dismissSelection() { return }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { focus.toggle() }
     }
 
