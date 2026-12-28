@@ -24,6 +24,7 @@ struct ReaderView: View {
     @State private var excerptFeedback = 0
     @State private var showingExcerpt = false
     @FocusState private var writing: Bool
+    @FocusState private var searchingText: Bool
     @AppStorage("scroll") private var scroll = false
     @AppStorage("shade") private var shade = 0.0
 
@@ -104,7 +105,7 @@ struct ReaderView: View {
             ch = chapter
             prefetch()
         }
-        if changed || textOffset != offset { focusRange = nil }
+        if changed || textOffset != offset { focusRange = nil; showPrevious = false }
         reachedEnd = atEnd
         textOffset = offset
         ratio = reachedEnd && chapter == toc.count - 1 ? 1 : layout.fraction(offset)
@@ -236,11 +237,11 @@ struct ReaderView: View {
             HStack {
                 Glyph("search", 17)
                 TextField("搜本书正文", text: Binding(get: { searchTerm }, set: { value in setSearch(value) }))
-                    .submitLabel(.search).onSubmit { findText() }
+                    .focused($searchingText).submitLabel(.search).onSubmit { searchingText = false; findText() }
                 if !searchTerm.isEmpty {
                     Button { setSearch("") } label: { Glyph("x", 16).frame(width: 36, height: 44) }.accessibilityLabel("清空搜索")
                 }
-                Button("搜索") { findText() }.disabled(searching)
+                Button("搜索") { searchingText = false; findText() }.disabled(searching)
             }.padding(.horizontal, 14).frame(height: 46).background(paper.accent.opacity(0.08), in: Capsule())
                 .padding(.horizontal, 18)
             if searching { ProgressView().padding(6) }
@@ -495,6 +496,13 @@ struct ReaderView: View {
             do { try await Task.sleep(for: .seconds(1.4)) } catch { return }
             showingExcerpt = false
         }
+        .task(id: jumpID) {
+            guard focusRange != nil || showPrevious else { return }
+            do { try await Task.sleep(for: .seconds(6)) } catch { return }
+            focusRange = nil
+            // Keep the jump itself available in the More menu.
+            if !UIAccessibility.isVoiceOverRunning { showPrevious = false }
+        }
         .task(id: metrics) { await reflow() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             warming?.cancel()
@@ -502,7 +510,11 @@ struct ReaderView: View {
         }
         .onAppear { restorePreferences(); updateMarks() }
         .onChange(of: sheet) { _, panel in
-            if panel != nil { capture.dismissSelection() }
+            searchingText = false
+            if panel != nil {
+                capture.dismissSelection()
+                showingExcerpt = false
+            }
         }
         .onChange(of: store.state.notes) { updateMarks() }
         .onChange(of: phase) { _, value in
@@ -564,6 +576,8 @@ struct ReaderView: View {
 
     private func toggleControls() {
         if capture.dismissSelection() { return }
+        showingExcerpt = false
+        focusRange = nil
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { focus.toggle() }
     }
 
@@ -715,6 +729,7 @@ struct ReaderView: View {
                     HStack(spacing: 9) {
                         Glyph("search", 17)
                         TextField("搜索章节", text: $tocQuery, prompt: Text("搜索章节").foregroundColor(paper.accent))
+                            .focused($searchingText).onSubmit { searchingText = false }
                             .submitLabel(.search).autocorrectionDisabled()
                         if !tocQuery.isEmpty {
                             Button { tocQuery = "" } label: { Glyph("x", 16).frame(width: 40, height: 44) }
@@ -1077,6 +1092,7 @@ struct ReaderView: View {
         if delta == 0 { toggleControls(); return }
         guard !loading else { return }
         failure = nil
+        showingExcerpt = false
         focusRange = nil
         showPrevious = false
         focus = true
