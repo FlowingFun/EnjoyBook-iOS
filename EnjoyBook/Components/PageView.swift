@@ -644,10 +644,12 @@ struct PageView: UIViewRepresentable {
             guard let tv = view else { return }
             let links = parent.links
             let bounds = NSRange(location: 0, length: tv.textStorage.length)
-            let manager = tv.layoutManager
+            let manager = tv.textStorage
+            manager.beginEditing()
+            defer { manager.endEditing() }
             if !painted.isEmpty || oldFocus != nil {
                 for key in [NSAttributedString.Key.underlineStyle, .underlineColor, .backgroundColor] {
-                    manager.removeTemporaryAttribute(key, forCharacterRange: bounds)
+                    manager.removeAttribute(key, range: bounds)
                 }
             }
             oldMarks = links.marks
@@ -665,15 +667,15 @@ struct PageView: UIViewRepresentable {
                     let color: UIColor = links.mono ? .darkGray :
                         style == 1 ? .systemOrange : style == 2 ? .systemTeal : .systemBlue
                     let line: NSUnderlineStyle = style == 1 ? [.single,.patternDash] : style == 2 ? .double : .single
-                    manager.addTemporaryAttributes([.underlineStyle: line.rawValue, .underlineColor: color], forCharacterRange: r)
+                    manager.addAttributes([.underlineStyle: line.rawValue, .underlineColor: color], range: r)
                     painted.append((r, mark))
                 }
                 if part.chapter == links.chapter, let range = links.focusRange {
                     let a = base + range.location, b = min(bounds.length, a + range.length)
                     if b > max(a,0) {
                         let highlight: UIColor = links.mono ? .gray : links.night ? .systemTeal : .systemYellow
-                        manager.addTemporaryAttribute(.backgroundColor, value: highlight.withAlphaComponent(0.32),
-                            forCharacterRange: NSRange(location: max(a,0), length: b - max(a,0)))
+                        manager.addAttribute(.backgroundColor, value: highlight.withAlphaComponent(0.32),
+                            range: NSRange(location: max(a,0), length: b - max(a,0)))
                     }
                 }
             }
