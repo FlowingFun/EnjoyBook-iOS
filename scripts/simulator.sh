@@ -544,6 +544,7 @@ if [[ "${GITHUB_REF_NAME:-}" == codex/ios-eink ]]; then pages="read $inkPages"; 
 if [[ "${GITHUB_REF_NAME:-}" == codex/ios-smooth* ]]; then pages="read readTurn readWarm readInk home library"; fi
 if [[ "${GITHUB_REF_NAME:-}" == codex/ios-boundaries* ]]; then pages="$boundaryPages"; fi
 if [[ "${GITHUB_REF_NAME:-}" == codex/ios-navigation* ]]; then pages="library navigation filtered home shelf profile empty syncError authors"; fi
+pages="read readHei readSong readKai readXiaoWei readType readDeepType readPageNote readScrollNote readExcerpt readInk readTurn chartsBottom notesFilledBottom"
 for page in $pages; do
     for retry in 1 2; do
         rm -f "$ready"
