@@ -49,6 +49,9 @@ for path in CommandLine.arguments.dropFirst() {
 print("Core checks passed")
 
 var preferences = ReaderPreferences()
+precondition(preferences.face == .system && preferences.face.postScriptName == nil)
+preferences.restore([:])
+precondition(preferences.face == .system && preferences.face.label == "系统字体")
 var web: [String: JSON] = ["paper": .number(3), "texture": .number(12), "ink": .bool(false),
     "print": .object(["size": .number(23), "pad": .number(999), "font": .number(0), "other": .string("keep")]),
     "avatar": .string("preset:glacier")]
@@ -72,14 +75,15 @@ precondition(restored == preferences)
 for face in ReaderFace.allCases {
     var changed = ReaderPreferences()
     changed.face = face
+    changed.paragraphGap = false
     changed.size = 21
     var prefs = [String: JSON]()
     changed.writeChanges(since: ReaderPreferences(), into: &prefs)
     var next = ReaderPreferences()
     next.restore(prefs)
-    precondition(next.face == face)
+    precondition(next.face == face && !next.paragraphGap)
     guard case let .object(values) = prefs["print"] else { fatalError() }
-    precondition(values["font"] == .number(face == .system ? 1 : 0))
+    precondition(values["font"] == .number(face == .system || face == .hei ? 1 : 0))
 }
 print("Reader preferences round trip passed")
 

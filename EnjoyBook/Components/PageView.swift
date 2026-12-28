@@ -9,6 +9,22 @@ struct Paper: Equatable, Sendable {
     var theme: Int
     var face: ReaderFace
     var scrolling: Bool
+    var paragraphGap: Bool
+
+    // TextKit uses points, not Android font metrics. Keep the saved spacing
+    // control relative to its middle stop and leave room for tall glyphs.
+    func baselineDistance(_ font: UIFont) -> CGFloat {
+        let normal: CGFloat
+        switch face {
+        case .song: normal = font.lineHeight * 1.22
+        case .hei: normal = font.lineHeight * 1.20
+        case .system: normal = size * 1.72
+        case .kai: normal = size * 1.78
+        case .xiaoWei: normal = size * 1.70
+        }
+        let center = min(size * 1.8, max(size * 1.68, normal))
+        return max(font.lineHeight, size * 1.32, center + (lineHeight - 1.85) * size)
+    }
     // Keep the original three identifiers for readers updating from 1.0.0.
     static let colors: [(name: String, paper: Int, ink: Int, controls: Int)] = [
         ("纯白", 0xFFFFFF, 0x212832, 0x444440),
@@ -83,9 +99,9 @@ extension Paper {
     var toolbarInk: Color { eink ? Color(rgb: 0x1D201C) : accent }
     var stroke: CGFloat {
         if face != .system && bold { return -2 }
-        if face != .system && !eink { return 0 }
+        if !eink { return 0 }
         // TextKit expresses stroke as a percentage of the font size.
-        return eink ? -26 / size : -0.65
+        return -26 / size
     }
 
     func surface(texture: Int) -> some View {
@@ -131,21 +147,22 @@ final class Pages: @unchecked Sendable {
         let font = paper.face.postScriptName.flatMap { UIFont(name: $0, size: paper.size) }
             ?? UIFont.systemFont(ofSize: paper.size, weight: paper.bold ? .semibold : .regular)
         let style = NSMutableParagraphStyle()
-        let height = paper.size * paper.lineHeight
+        let height = paper.baselineDistance(font)
         style.minimumLineHeight = height
         style.maximumLineHeight = height
-        style.paragraphSpacing = paper.size * 0.7
+        style.paragraphSpacing = paper.paragraphGap ? paper.size * 0.5 : 0
+        style.lineBreakStrategy = .standard
         style.alignment = .justified
         style.firstLineHeadIndent = paper.indent ? paper.size * 2 : 0
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font, .paragraphStyle: style, .foregroundColor: paper.ink,
-            .kern: paper.size * 0.02, .baselineOffset: max(0, (height - font.lineHeight) / 2),
+            .baselineOffset: max(0, (height - font.lineHeight) / 2),
             .strokeWidth: paper.stroke
         ]
         let title = NSMutableParagraphStyle()
-        let titleSize = paper.size * 1.32
-        let space = size.height < 330 ? titleSize * 0.25 : titleSize * 1.5
-        title.minimumLineHeight = titleSize * 1.5
+        let titleSize = paper.size * 1.26
+        let space = size.height < 330 ? titleSize * 0.25 : titleSize * 0.95
+        title.minimumLineHeight = titleSize * 1.4
         title.paragraphSpacing = space
         let storage = NSTextStorage()
         storage.beginEditing()

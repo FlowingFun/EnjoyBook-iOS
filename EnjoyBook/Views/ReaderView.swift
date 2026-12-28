@@ -10,6 +10,7 @@ struct ReaderView: View {
     @AppStorage("lineHeight") private var lineHeight = 1.85
     @AppStorage("readerMargin") private var margin = 20.0
     @AppStorage("readerBold") private var bold = false
+    @AppStorage("paragraphGap") private var paragraphGap = true
     @AppStorage("readerIndent") private var indent = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var systemScheme
@@ -65,7 +66,7 @@ struct ReaderView: View {
         var id: Int { rawValue }
     }
     private var book: Book { reading.book }
-    private var paper: Paper { Paper(size: fontSize, lineHeight: lineHeight, bold: bold, indent: indent, theme: theme, face: face, scrolling: scroll) }
+    private var paper: Paper { Paper(size: fontSize, lineHeight: lineHeight, bold: bold, indent: indent, theme: theme, face: face, scrolling: scroll, paragraphGap: paragraphGap) }
     private var heading: String { toc.indices.contains(ch) ? toc[ch].heading : book.t }
     private var progress: Int {
         guard toc.indices.contains(ch), let last = toc.last else { return 0 }
@@ -78,7 +79,7 @@ struct ReaderView: View {
     var body: some View {
         VStack(spacing: 0) {
             Button { toggleControls() } label: {
-                Text(book.t + "　" + heading).lineLimit(1)
+                Text(page == 0 && !book.isAlbum && !scroll ? book.t : heading).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading).frame(height: 42)
             }
             .opacity(focus ? 1 : 0).disabled(!focus)
@@ -249,7 +250,7 @@ struct ReaderView: View {
             }
             .scrollIndicators(.hidden)
             .presentationDragIndicator(.hidden)
-            .presentationDetents([.height(panel == .jump ? 290 : panel == .settings ? 530 : 505), .large])
+            .presentationDetents([.height(panel == .jump ? 290 : panel == .settings ? 616 : 505), .large])
             .presentationBackgroundInteraction(.disabled)
         }
     }
@@ -259,7 +260,7 @@ struct ReaderView: View {
     private var preferences: ReaderPreferences {
         ReaderPreferences(size: fontSize, line: lineHeight, margin: margin, face: face, bold: bold,
                           indent: indent, scroll: scroll, theme: theme, texture: texture,
-                          day: dayPaper, night: nightPaper, automatic: autoNight)
+                          day: dayPaper, night: nightPaper, automatic: autoNight, paragraphGap: paragraphGap)
     }
 
     private func restorePreferences() {
@@ -272,6 +273,7 @@ struct ReaderView: View {
         face = values.face
         bold = values.bold
         indent = values.indent
+        paragraphGap = values.paragraphGap
         scroll = values.scroll
         dayPaper = values.day
         nightPaper = values.night
@@ -493,28 +495,47 @@ struct ReaderView: View {
         }.frame(minHeight: 38)
     }
 
+    private func fontButton(_ option: ReaderFace) -> some View {
+        let chosen = face == option
+        return Button { face = option } label: {
+            HStack(spacing: 5) {
+                Text(option.label)
+                    .font(option.postScriptName.map { Font.custom($0, size: 16) } ?? .system(size: 16))
+                    .lineLimit(1).minimumScaleFactor(0.78)
+                if chosen { Glyph("check", 13) }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .foregroundStyle(Color(uiColor: paper.ink))
+            .background(paper.accent.opacity(chosen ? 0.14 : 0.05), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(paper.accent.opacity(chosen ? 0.9 : 0.14), lineWidth: chosen ? 1.5 : 1))
+            .contentShape(Rectangle())
+        }.buttonStyle(.glacier).accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
     private var fontPicker: some View {
-        HStack {
-            Text("字体").frame(width: 42, alignment: .leading)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                ForEach(ReaderFace.allCases, id: \.self) { option in
-                    let chosen = face == option
-                    Button { face = option } label: {
-                        HStack(spacing: 4) {
-                            Text(option.label)
-                                .font(option.postScriptName.map { Font.custom($0, size: 16) } ?? .system(size: 16))
-                                .lineLimit(1).minimumScaleFactor(0.78)
-                            if chosen { Glyph("check", 13) }
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .foregroundStyle(Color(uiColor: paper.ink))
-                        .background(paper.accent.opacity(chosen ? 0.14 : 0.05), in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(paper.accent.opacity(chosen ? 0.9 : 0.14), lineWidth: chosen ? 1.5 : 1))
-                        .contentShape(Rectangle())
-                    }.buttonStyle(.glacier).accessibilityAddTraits(chosen ? .isSelected : [])
-                }
+        HStack(alignment: .top) {
+            Text("字体").frame(width: 42, height: 44, alignment: .leading)
+            VStack(spacing: 8) {
+                fontButton(.system)
+                HStack { fontButton(.hei); fontButton(.song) }
+                HStack { fontButton(.kai); fontButton(.xiaoWei) }
             }
         }
+    }
+
+    private func spacingRow(_ name: String, _ value: Binding<Double>, start: Double, step: Double) -> some View {
+        let level = Binding<Double>(
+            get: { min(6, max(0, ((value.wrappedValue - start) / step).rounded())) },
+            set: { value.wrappedValue = start + step * $0 }
+        )
+        let labels = name == "边距" ? (0...6).map { String(12 + $0 * 4) } : ["最小", "较小", "偏小", "标准", "偏大", "较大", "最大"]
+        return HStack {
+            Text(name).frame(width: 42, alignment: .leading)
+            Slider(value: level, in: 0...6, step: 1).tint(paper.sliderTint)
+                .accessibilityLabel(name).accessibilityValue(labels[Int(level.wrappedValue)])
+            Text(labels[Int(level.wrappedValue)]).foregroundStyle(paper.accent)
+                .frame(width: 44, alignment: .trailing)
+        }.frame(minHeight: 38)
     }
 
     private var settings: some View {
@@ -525,11 +546,12 @@ struct ReaderView: View {
                     Text("双指缩放，拖动查看细节。")
                 } else {
                     slider("字号", $fontSize, 15...32, 1)
-                    slider("行距", $lineHeight, 1.4...2.4, 0.05)
-                    slider("边距", $margin, 12...36, 2)
+                    spacingRow("行距", $lineHeight, start: 1.4, step: 0.15)
+                    spacingRow("边距", $margin, start: 12, step: 4)
                     fontPicker
                     pickerRow("字重", $bold, "标准", "加深")
                     pickerRow("首行", $indent, "顶格", "缩进")
+                    pickerRow("段距", $paragraphGap, "紧凑", "舒展")
                 }
                 Divider().padding(.vertical, 6)
                 HStack {

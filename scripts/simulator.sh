@@ -258,7 +258,7 @@ extension ReaderView {
             return
         }
         let mode = ProcessInfo.processInfo.environment["SCREEN"]
-        face = ["readSong": ReaderFace.song, "readKai": .kai, "readXiaoWei": .xiaoWei][mode ?? ""] ?? .system
+        face = ["readHei": ReaderFace.hei, "readSong": .song, "readKai": .kai, "readXiaoWei": .xiaoWei][mode ?? ""] ?? .system
         scroll = mode == "readScrollNote"
         let ink = mode?.hasPrefix("readInk") == true
         theme = ink ? 4 : 0
@@ -387,7 +387,7 @@ extension ReaderView {
                 precondition(page == 1 && TurnSamples.shared.count == 0)
             }
         }
-        focus = ["readSong", "readKai", "readXiaoWei", "readCream", "readMint", "readBlue", "readPink", "read", "read2", "readInk", "readInkNext", "readArt", "readInkArt"].contains(mode ?? "")
+        focus = ["readHei", "readSong", "readKai", "readXiaoWei", "readCream", "readMint", "readBlue", "readPink", "read", "read2", "readInk", "readInkNext", "readArt", "readInkArt"].contains(mode ?? "")
         switch mode {
         case "readPageNote", "readScrollNote", "readExcerpt":
             guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { preconditionFailure() }
@@ -534,7 +534,7 @@ failures=0
 inkPages="readInk readInkNext readInkMenu readInkSettings readArt readInkArt"
 boundaryPages="readNightTheme readNightLive readDeepPatterns readDeepType readTurn readWarm readBack readNightNotes readDeepTOC readNightJump readDeepEditor readNightFailure"
 libraryPages="chartsBottom collectionBottom homeBottom libraryBottom shelfBottom adminBottom adminOpenBottom categoryAllBottom recentFilledBottom notesFilledBottom topicsBottom home homeHeld categories categoryBooks categoryAll admin adminOpen adminCode adminClosed adminRevoke selection shelf detail homeMiddle homeLast launch rank rankFilled avatar library navigation filtered profile login register recent recentFilled search empty topics charts collection authors notes notesFilled connectionError syncError"
-readerPages="read readSong readKai readXiaoWei readPageNote readScrollNote readExcerpt read2 readMenu readMenuHeld readInkHeld readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
+readerPages="read readHei readSong readKai readXiaoWei readPageNote readScrollNote readExcerpt read2 readMenu readMenuHeld readInkHeld readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
 case "${GALLERY_SUITE:-all}" in
     library) pages="$libraryPages" ;;
     reader) pages="$readerPages" ;;

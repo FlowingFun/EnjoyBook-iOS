@@ -326,20 +326,24 @@ extension Contents {
 }
 
 enum ReaderFace: String, CaseIterable, Sendable {
-    case system, song, kai, xiaoWei
+    case system, hei, song, kai, xiaoWei
 
     var label: String {
         switch self {
-        case .system: "系统黑体"
+        case .system: "系统字体"
+        case .hei: "思源黑体"
         case .song: "思源宋体"
         case .kai: "霞鹜文楷"
         case .xiaoWei: "站酷小薇"
         }
     }
 
+    var webFont: Double { self == .system || self == .hei ? 1 : 0 }
+
     var postScriptName: String? {
         switch self {
         case .system: nil
+        case .hei: "SourceHanSansCN-Regular"
         case .song: "SourceHanSerifCN-Medium"
         case .kai: "LXGWWenKai-Regular"
         case .xiaoWei: "ZCOOLXiaoWei-Regular"
@@ -357,6 +361,7 @@ struct ReaderPreferences: Equatable {
     var bold = false, indent = true, scroll = false
     var theme = 0, texture = 0, day = 0, night = 2
     var automatic = false
+    var paragraphGap = true
 
     mutating func restore(_ prefs: [String: JSON]) {
         if case let .object(print) = prefs["print"] {
@@ -365,10 +370,11 @@ struct ReaderPreferences: Equatable {
             if case let .number(value) = print["pad"] { margin = min(36, max(12, value)) }
             if case let .number(value) = print["font"] {
                 face = value == 0 ? .song : .system
-                if value == 0, case let .string(id) = print["iosFace"],
-                   let saved = ReaderFace(rawValue: id), saved != .system { face = saved }
+                if case let .string(id) = print["iosFace"],
+                   let saved = ReaderFace(rawValue: id), saved.webFont == value { face = saved }
             }
             if case let .number(value) = print["weight"] { bold = value == 1 }
+            if case let .bool(value) = print["iosParagraphGap"] { paragraphGap = value }
             if case let .bool(value) = print["indent"] { indent = value }
         }
         if case let .bool(value) = prefs["ink"] { scroll = !value }
@@ -387,15 +393,16 @@ struct ReaderPreferences: Equatable {
         var print: [String: JSON] = [:]
         if case let .object(previous) = prefs["print"] { print = previous }
         if size != base.size || line != base.line || margin != base.margin || face != base.face ||
-            bold != base.bold || indent != base.indent {
+            bold != base.bold || indent != base.indent || paragraphGap != base.paragraphGap {
             print["size"] = .number(size)
             print["line"] = .number(line)
             print["pad"] = .number(margin)
             // Web clients understand 0 (serif) and 1 (system) only.
-            print["font"] = .number(face == .system ? 1 : 0)
+            print["font"] = .number(face.webFont)
             print["iosFace"] = .string(face.rawValue)
             print["weight"] = .number(bold ? 1 : 0)
             print["indent"] = .bool(indent)
+            print["iosParagraphGap"] = .bool(paragraphGap)
             prefs["print"] = .object(print)
         }
         if theme != base.theme && !automatic { prefs["paper"] = .number(Double(Self.papers[theme])) }
