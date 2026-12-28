@@ -54,7 +54,7 @@ var web: [String: JSON] = ["paper": .number(3), "texture": .number(12), "ink": .
     "avatar": .string("preset:glacier")]
 preferences.restore(web)
 precondition(preferences.theme == 2 && preferences.texture == 11 && preferences.scroll)
-precondition(preferences.size == 23 && preferences.margin == 36 && preferences.serif)
+precondition(preferences.size == 23 && preferences.margin == 36 && preferences.face == .song)
 let prior = preferences
 let untouched = web
 preferences.writeChanges(since: prior, into: &web)
@@ -69,6 +69,18 @@ precondition(typography["other"] == .string("keep") && web["avatar"] == untouche
 var restored = ReaderPreferences()
 restored.restore(web)
 precondition(restored == preferences)
+for face in ReaderFace.allCases {
+    var changed = ReaderPreferences()
+    changed.face = face
+    changed.size = 21
+    var prefs = [String: JSON]()
+    changed.writeChanges(since: ReaderPreferences(), into: &prefs)
+    var next = ReaderPreferences()
+    next.restore(prefs)
+    precondition(next.face == face)
+    guard case let .object(values) = prefs["print"] else { fatalError() }
+    precondition(values["font"] == .number(face == .system ? 1 : 0))
+}
 print("Reader preferences round trip passed")
 
 let levels = Set((0...255).map { value -> UInt8 in

@@ -7,7 +7,7 @@ struct Paper: Equatable, Sendable {
     var bold: Bool
     var indent: Bool
     var theme: Int
-    var serif: Bool
+    var face: ReaderFace
     var scrolling: Bool
     // Keep the original three identifiers for readers updating from 1.0.0.
     static let colors: [(name: String, paper: Int, ink: Int, controls: Int)] = [
@@ -82,7 +82,8 @@ extension Paper {
     var runningInk: Color { eink ? Color(rgb: 0x60645F) : Color(uiColor: ink).opacity(0.74) }
     var toolbarInk: Color { eink ? Color(rgb: 0x1D201C) : accent }
     var stroke: CGFloat {
-        if serif && bold { return -3 }
+        if face != .system && bold { return -2 }
+        if face != .system && !eink { return 0 }
         // TextKit expresses stroke as a percentage of the font size.
         return eink ? -26 / size : -0.65
     }
@@ -127,7 +128,7 @@ final class Pages: @unchecked Sendable {
 
     init(_ chapter: Chapter, images: [Int: ReaderImage], paper: Paper, size: CGSize) {
         self.size = size
-        let font = (paper.serif ? UIFont(name: "NotoSerifCJKsc-Regular", size: paper.size) : nil)
+        let font = paper.face.postScriptName.flatMap { UIFont(name: $0, size: paper.size) }
             ?? UIFont.systemFont(ofSize: paper.size, weight: paper.bold ? .semibold : .regular)
         let style = NSMutableParagraphStyle()
         let height = paper.size * paper.lineHeight
@@ -250,7 +251,7 @@ struct PageSpread: View {
     let paper: Paper
     let texture: Int
     let margin: CGFloat
-    let selected: (String) -> Void
+    let annotate: (String, Bool) -> Void
     let turn: (Int) -> Void
     @State private var selecting = false
 
@@ -266,12 +267,9 @@ struct PageSpread: View {
 
     private func makeLeaf(_ layout: Pages, _ index: Int, _ offset: Int) -> Leaf {
         let content = PageView(viewport: pages.size, text: layout.slice(index), scroll: false, ratio: 0,
-                               position: { _ in }, selected: { text in
-            if offset == 0 {
-                selecting = !text.isEmpty
-                if selecting { selected(text) }
-            }
-        }, turn: { value in turn(focus ? value : 0) })
+                               position: { _ in }, selectionChanged: { active in
+            if offset == 0 { selecting = active }
+        }, annotate: annotate, turn: { value in turn(focus ? value : 0) })
         return Leaf(id: .init(layout: ObjectIdentifier(layout), index: index), offset: offset, content: content)
     }
 
@@ -295,6 +293,7 @@ struct PageSpread: View {
         let id = Leaf.ID(layout: ObjectIdentifier(pages), index: page)
         PageMotion(neighbors: neighbors, current: id, size: pages.size, enteringBackwards: enteringBackwards,
                    focus: focus, selecting: selecting, paper: paper, texture: texture, margin: margin, turn: turn)
+            .onChange(of: id) { selecting = false }
             .task(id: id, priority: .utility) {
                 // Prepare the pages just outside the visible stack. Fast consecutive
                 // turns cancel superseded work, and the cache remains bounded.
@@ -404,7 +403,8 @@ struct PageView: UIViewRepresentable {
     let scroll: Bool
     let ratio: Double
     let position: (Double) -> Void
-    let selected: (String) -> Void
+    let selectionChanged: (Bool) -> Void
+    let annotate: (String, Bool) -> Void
     let turn: (Int) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -412,6 +412,7 @@ struct PageView: UIViewRepresentable {
         let view = UITextView(usingTextLayoutManager: false)
         view.backgroundColor = .clear
         view.isEditable = false
+        view.isSelectable = true
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
         view.contentInsetAdjustmentBehavior = .never
@@ -463,12 +464,31 @@ struct PageView: UIViewRepresentable {
             parent.turn(x < 0.28 ? -1 : x > 0.65 ? 1 : 0)
         }
         func textViewDidChangeSelection(_ textView: UITextView) {
-            guard let range = textView.selectedTextRange, !range.isEmpty else {
-                Task { @MainActor in parent.selected("") }
-                return
+            // Moving handles should not copy the selection or rewrite the draft.
+            let active = textView.selectedRange.length > 0
+            Task { @MainActor in parent.selectionChanged(active) }
+        }
+
+        func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
+                      suggestedActions: [UIMenuElement]) -> UIMenu? {
+            guard range.location != NSNotFound, range.length > 0,
+                  NSMaxRange(range) <= textView.textStorage.length else { return nil }
+            let quote = (textView.textStorage.string as NSString).substring(with: range)
+                .replacingOccurrences(of: "\u{fffc}", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !quote.isEmpty else { return nil }
+            func action(_ title: String, quick: Bool) -> UIAction {
+                UIAction(title: title) { [weak self, weak textView] _ in
+                    guard let self, let textView, textView.window != nil,
+                          textView.selectedRange == range else { return }
+                    textView.selectedRange = NSRange(location: range.location, length: 0)
+                    self.parent.annotate(quote, quick)
+                }
             }
-            let value = textView.text(in: range) ?? ""
-            Task { @MainActor in parent.selected(String(value.prefix(4000))) }
+            let tools = UIMenu(options: .displayInline, children: [
+                action("写笔记", quick: false), action("摘录", quick: true)
+            ])
+            return UIMenu(children: [tools] + suggestedActions)
         }
         func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { record(scrollView) }
         func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate: Bool) {

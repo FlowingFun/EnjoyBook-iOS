@@ -325,13 +325,36 @@ extension Contents {
     }
 }
 
+enum ReaderFace: String, CaseIterable, Sendable {
+    case system, song, kai, xiaoWei
+
+    var label: String {
+        switch self {
+        case .system: "系统黑体"
+        case .song: "思源宋体"
+        case .kai: "霞鹜文楷"
+        case .xiaoWei: "站酷小薇"
+        }
+    }
+
+    var postScriptName: String? {
+        switch self {
+        case .system: nil
+        case .song: "SourceHanSerifCN-Medium"
+        case .kai: "LXGWWenKai-Regular"
+        case .xiaoWei: "ZCOOLXiaoWei-Regular"
+        }
+    }
+}
+
 // The first iOS release assigned night paper index 2; the Web app uses 3.
 // Web texture 3 is retired. Keep both sets of identifiers stable.
 struct ReaderPreferences: Equatable {
     static let papers = [0, 1, 3, 2, 4, 5, 6, 7]
     static let patterns = [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     var size = 19.0, line = 1.85, margin = 20.0
-    var serif = false, bold = false, indent = true, scroll = false
+    var face: ReaderFace = .system
+    var bold = false, indent = true, scroll = false
     var theme = 0, texture = 0, day = 0, night = 2
     var automatic = false
 
@@ -340,7 +363,11 @@ struct ReaderPreferences: Equatable {
             if case let .number(value) = print["size"] { size = min(32, max(15, value)) }
             if case let .number(value) = print["line"] { line = min(2.4, max(1.4, value)) }
             if case let .number(value) = print["pad"] { margin = min(36, max(12, value)) }
-            if case let .number(value) = print["font"] { serif = value == 0 }
+            if case let .number(value) = print["font"] {
+                face = value == 0 ? .song : .system
+                if value == 0, case let .string(id) = print["iosFace"],
+                   let saved = ReaderFace(rawValue: id), saved != .system { face = saved }
+            }
             if case let .number(value) = print["weight"] { bold = value == 1 }
             if case let .bool(value) = print["indent"] { indent = value }
         }
@@ -359,12 +386,14 @@ struct ReaderPreferences: Equatable {
     func writeChanges(since base: Self, into prefs: inout [String: JSON]) {
         var print: [String: JSON] = [:]
         if case let .object(previous) = prefs["print"] { print = previous }
-        if size != base.size || line != base.line || margin != base.margin || serif != base.serif ||
+        if size != base.size || line != base.line || margin != base.margin || face != base.face ||
             bold != base.bold || indent != base.indent {
             print["size"] = .number(size)
             print["line"] = .number(line)
             print["pad"] = .number(margin)
-            print["font"] = .number(serif ? 0 : 1)
+            // Web clients understand 0 (serif) and 1 (system) only.
+            print["font"] = .number(face == .system ? 1 : 0)
+            print["iosFace"] = .string(face.rawValue)
             print["weight"] = .number(bold ? 1 : 0)
             print["indent"] = .bool(indent)
             prefs["print"] = .object(print)

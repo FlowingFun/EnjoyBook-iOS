@@ -19,7 +19,10 @@ struct ReaderView: View {
     @AppStorage("readerTexture") private var texture = 0
     @State private var patterns = false
     @AppStorage("theme") private var theme = 0
-    @AppStorage("serif") private var serif = false
+    @AppStorage("readerFace") private var face: ReaderFace = UserDefaults.standard.bool(forKey: "serif") ? .song : .system
+    @State private var excerptFeedback = 0
+    @State private var showingExcerpt = false
+    @FocusState private var writing: Bool
     @AppStorage("scroll") private var scroll = false
     @AppStorage("shade") private var shade = 0.0
 
@@ -62,7 +65,7 @@ struct ReaderView: View {
         var id: Int { rawValue }
     }
     private var book: Book { reading.book }
-    private var paper: Paper { Paper(size: fontSize, lineHeight: lineHeight, bold: bold, indent: indent, theme: theme, serif: serif, scrolling: scroll) }
+    private var paper: Paper { Paper(size: fontSize, lineHeight: lineHeight, bold: bold, indent: indent, theme: theme, face: face, scrolling: scroll) }
     private var heading: String { toc.indices.contains(ch) ? toc[ch].heading : book.t }
     private var progress: Int {
         guard toc.indices.contains(ch), let last = toc.last else { return 0 }
@@ -96,7 +99,7 @@ struct ReaderView: View {
                         if scroll {
                             PageView(viewport: geometry.size, text: pages.text, scroll: true, ratio: ratio,
                                      position: { ratio = $0; save() },
-                                     selected: { if !$0.isEmpty { quote = $0 } },
+                                     selectionChanged: { _ in }, annotate: annotate,
                                      turn: { if focus { turn($0) } else { toggleControls() } })
                                 .frame(width: geometry.size.width, height: geometry.size.height)
                                 .clipped().id(ch)
@@ -106,7 +109,7 @@ struct ReaderView: View {
                                        next: page + 1 == pages.ranges.count ? buffer.cached(ch + 1, metrics)?.pages : nil,
                                        enteringBackwards: enteringBackwards, focus: focus, paper: paper,
                                        texture: texture, margin: margin,
-                                       selected: { quote = $0 }, turn: turn)
+                                       annotate: annotate, turn: turn)
                         }
                     }
                 }
@@ -153,6 +156,9 @@ struct ReaderView: View {
                         Button("重试") { request = Destination(chapter: request.chapter, anchor: request.anchor, pageTurn: request.pageTurn) }
                         Button("取消") { self.failure = nil }
                     }.font(.footnote).padding(12).readerBar(paper).padding(.bottom, 84)
+                } else if showingExcerpt {
+                    Text("已保存摘录").font(.subheadline).foregroundStyle(Color(uiColor: paper.ink))
+                        .padding(12).readerBar(paper).padding(.bottom, focus ? 8 : 84).allowsHitTesting(false)
                 } else if loading && slow {
                     ProgressView().controlSize(.small).padding(8).readerBar(paper)
                         .padding(.bottom, focus ? 4 : 84).allowsHitTesting(false)
@@ -174,6 +180,11 @@ struct ReaderView: View {
             if enabled { theme = systemScheme == .dark ? nightPaper : dayPaper }
         }
         .accessibilityAction(.escape) { dismiss() }
+        .task(id: excerptFeedback) {
+            guard showingExcerpt else { return }
+            do { try await Task.sleep(for: .seconds(1.4)) } catch { return }
+            showingExcerpt = false
+        }
         .task(id: metrics) { await reflow() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             warming?.cancel()
@@ -188,7 +199,12 @@ struct ReaderView: View {
             syncPreferences()
             Task { await store.flush() }
         }
-        .sheet(item: $sheet, onDismiss: syncPreferences) { panel in
+        .sheet(item: $sheet, onDismiss: {
+            quote = ""
+            thought = ""
+            originalQuote = ""
+            syncPreferences()
+        }) { panel in
             NavigationStack {
                 Group {
                     switch panel {
@@ -233,7 +249,7 @@ struct ReaderView: View {
             }
             .scrollIndicators(.hidden)
             .presentationDragIndicator(.hidden)
-            .presentationDetents([.height(panel == .jump ? 290 : panel == .settings ? 452 : 505), .large])
+            .presentationDetents([.height(panel == .jump ? 290 : panel == .settings ? 530 : 505), .large])
             .presentationBackgroundInteraction(.disabled)
         }
     }
@@ -241,7 +257,7 @@ struct ReaderView: View {
     private var panelScheme: ColorScheme { paper.night ? .dark : .light }
 
     private var preferences: ReaderPreferences {
-        ReaderPreferences(size: fontSize, line: lineHeight, margin: margin, serif: serif, bold: bold,
+        ReaderPreferences(size: fontSize, line: lineHeight, margin: margin, face: face, bold: bold,
                           indent: indent, scroll: scroll, theme: theme, texture: texture,
                           day: dayPaper, night: nightPaper, automatic: autoNight)
     }
@@ -253,7 +269,7 @@ struct ReaderView: View {
         fontSize = min(32, max(15, values.size))
         lineHeight = values.line
         margin = values.margin
-        serif = values.serif
+        face = values.face
         bold = values.bold
         indent = values.indent
         scroll = values.scroll
@@ -477,6 +493,30 @@ struct ReaderView: View {
         }.frame(minHeight: 38)
     }
 
+    private var fontPicker: some View {
+        HStack {
+            Text("字体").frame(width: 42, alignment: .leading)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                ForEach(ReaderFace.allCases, id: \.self) { option in
+                    let chosen = face == option
+                    Button { face = option } label: {
+                        HStack(spacing: 4) {
+                            Text(option.label)
+                                .font(option.postScriptName.map { Font.custom($0, size: 16) } ?? .system(size: 16))
+                                .lineLimit(1).minimumScaleFactor(0.78)
+                            if chosen { Glyph("check", 13) }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(Color(uiColor: paper.ink))
+                        .background(paper.accent.opacity(chosen ? 0.14 : 0.05), in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(paper.accent.opacity(chosen ? 0.9 : 0.14), lineWidth: chosen ? 1.5 : 1))
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.glacier).accessibilityAddTraits(chosen ? .isSelected : [])
+                }
+            }
+        }
+    }
+
     private var settings: some View {
         ScrollView {
             VStack(spacing: 9) {
@@ -487,7 +527,7 @@ struct ReaderView: View {
                     slider("字号", $fontSize, 15...32, 1)
                     slider("行距", $lineHeight, 1.4...2.4, 0.05)
                     slider("边距", $margin, 12...36, 2)
-                    pickerRow("字体", Binding(get: { !serif }, set: { serif = !$0 }), "宋体", "黑体")
+                    fontPicker
                     pickerRow("字重", $bold, "标准", "加深")
                     pickerRow("首行", $indent, "顶格", "缩进")
                 }
@@ -568,7 +608,7 @@ struct ReaderView: View {
                     .frame(height: 44)
                     .overlay {
                         if patterns { PaperTexture(pattern: index, preview: true, night: paper.night) }
-                        else { Text("文").font(.custom("NotoSerifCJKsc-Regular", size: 20)).foregroundStyle(Color(rgb: swatch.ink)) }
+                        else { Text("文").font(.custom("SourceHanSerifCN-Medium", size: 20)).foregroundStyle(Color(rgb: swatch.ink)) }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(selected ? paper.accent : .gray.opacity(0.3), lineWidth: selected ? 2 : 1))
@@ -581,6 +621,22 @@ struct ReaderView: View {
         }.buttonStyle(.glacier).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
+    private func annotate(_ selection: String, quick: Bool) {
+        guard !loading, toc.indices.contains(ch), sheet == nil else { return }
+        quote = selection
+        originalQuote = selection
+        thought = ""
+        if quick && !tooLong {
+            addNote(false)
+            quote = ""
+            originalQuote = ""
+            showingExcerpt = true
+            excerptFeedback += 1
+        } else {
+            sheet = .note
+        }
+    }
+
     private var draftChanged: Bool { !thought.isEmpty || quote != originalQuote }
     private var tooLong: Bool { quote.unicodeScalars.count > 4000 || thought.unicodeScalars.count > 4000 }
     private var blankDraft: Bool {
@@ -590,12 +646,12 @@ struct ReaderView: View {
 
     private var editor: some View {
         Form {
-            Section("摘录") { TextField("摘录", text: $quote, prompt: Text("长按正文选文，或在此输入").foregroundColor(paper.accent), axis: .vertical) }
-            Section("笔记") { TextField("笔记", text: $thought, prompt: Text("写下你的想法").foregroundColor(paper.accent), axis: .vertical).lineLimit(4...10) }
+            Section("摘录") { TextField("摘录", text: $quote, prompt: Text("长按正文选文，或在此输入").foregroundColor(paper.accent), axis: .vertical).lineLimit(1...5) }
+            Section("笔记") { TextField("笔记", text: $thought, prompt: Text("写下你的想法").foregroundColor(paper.accent), axis: .vertical).lineLimit(4...10).focused($writing) }
             if tooLong { Text("摘录和笔记各限 4000 字，请缩短后保存。").foregroundStyle(paper.accent) }
         }.navigationTitle("写笔记").navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
-        .onAppear { originalQuote = quote }
+        .onAppear { originalQuote = quote; writing = !tooLong }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("保存") {

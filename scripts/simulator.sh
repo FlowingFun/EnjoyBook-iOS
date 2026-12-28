@@ -9,6 +9,10 @@ cd "$out"
 # Freeze the held state in simulator copies only. Native Glass still requires
 # a physical pointer, so this validates the custom highlight and fallback.
 sed -i '' 's/let down = configuration.isPressed \&\& enabled/let down = (configuration.isPressed || ProcessInfo.processInfo.environment["SCREEN"]?.hasSuffix("Held") == true) \&\& enabled/' EnjoyBook/Components/Glacier.swift
+# Suppress persistence and network scheduling for the in-memory excerpt test.
+sed -i '' '/^        update(&state)/a\
+        if ProcessInfo.processInfo.environment["SCREEN"] == "readExcerpt" { return }
+' EnjoyBook/Core/AccountStore.swift
 # Synthetic metadata only. The gallery target never connects to a service.
 cat >> EnjoyBook/Core/AccountStore.swift <<'SWIFT'
 
@@ -70,6 +74,7 @@ extension AccountStore {
         if page == "search" { query = "第1册" }
         if page == "empty" { tab = 1; libraryQuery = "没有结果" }
         if page.hasPrefix("read") {
+            if page == "readExcerpt" { account = Account(uid: 1, name: "示例", role: "reader", rev: 0, state: state) }
             client = try? APIClient("https://example.org")
             reading = Reading(book: books[0], mark: nil)
         }
@@ -253,6 +258,8 @@ extension ReaderView {
             return
         }
         let mode = ProcessInfo.processInfo.environment["SCREEN"]
+        face = ["readSong": ReaderFace.song, "readKai": .kai, "readXiaoWei": .xiaoWei][mode ?? ""] ?? .system
+        scroll = mode == "readScrollNote"
         let ink = mode?.hasPrefix("readInk") == true
         theme = ink ? 4 : 0
         if mode?.hasPrefix("readNight") == true { theme = 2 }
@@ -349,7 +356,11 @@ extension ReaderView {
                                  "Page text exceeds viewport")
                 }
             }
-            precondition(UIFont(name: "NotoSerifCJKsc-Regular", size: 19) != nil)
+            for option in ReaderFace.allCases {
+                if let name = option.postScriptName {
+                    precondition(UIFont(name: name, size: 19)?.fontName == name, "Font not registered: " + name)
+                }
+            }
             precondition(pages.ranges.count >= 2)
             if let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first {
                 func checkBounds(_ view: UIView) {
@@ -376,8 +387,27 @@ extension ReaderView {
                 precondition(page == 1 && TurnSamples.shared.count == 0)
             }
         }
-        focus = ["readCream", "readMint", "readBlue", "readPink", "read", "read2", "readInk", "readInkNext", "readArt", "readInkArt"].contains(mode ?? "")
+        focus = ["readSong", "readKai", "readXiaoWei", "readCream", "readMint", "readBlue", "readPink", "read", "read2", "readInk", "readInkNext", "readArt", "readInkArt"].contains(mode ?? "")
         switch mode {
+        case "readPageNote", "readScrollNote", "readExcerpt":
+            guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { preconditionFailure() }
+            func findText(_ view: UIView) -> UITextView? {
+                if let tv = view as? UITextView, tv.text.contains("天刚亮") { return tv }
+                for v in view.subviews { if let result = findText(v) { return result } }
+                return nil
+            }
+            guard let tv = findText(window), let coordinator = tv.delegate as? PageView.Coordinator else { preconditionFailure() }
+            let selection = "天刚亮，海风从半开的窗户里吹进来。"
+            let range = (tv.text as NSString).range(of: selection)
+            precondition(tv.isSelectable && tv.isScrollEnabled == scroll && range.location != NSNotFound)
+            tv.selectedRange = range
+            let menu = coordinator.textView(tv, editMenuForTextIn: range, suggestedActions: [])
+            let tools = menu?.children.first as? UIMenu
+            let quick = mode == "readExcerpt"
+            guard let action = tools?.children[quick ? 1 : 0] as? UIAction else { preconditionFailure() }
+            UIButton(primaryAction: action).sendActions(for: .primaryActionTriggered)
+            if quick { precondition(showingExcerpt && quote.isEmpty && store.state.notes.first?.quote == selection) }
+            else { precondition(quote == selection && sheet == .note) }
         case "readNightFailure": failure = "暂时无法连接书库"
         case "readNightTheme": sheet = .colors
         case "readDeepPatterns": patterns = true; sheet = .colors
@@ -448,6 +478,11 @@ import UIKit
     guard !view.isHidden, view.alpha > 0 else { return false }
     if let scroll = view as? UIScrollView, scroll.bounds.height > 200,
        scroll.contentSize.height > scroll.bounds.height {
+        if let list = scroll as? UICollectionView,
+           let section = (0..<list.numberOfSections).last(where: { list.numberOfItems(inSection: $0) > 0 }) {
+            list.scrollToItem(at: IndexPath(item: list.numberOfItems(inSection: section)-1, section: section), at: .bottom, animated: false)
+            return true
+        }
         let end = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
         scroll.setContentOffset(CGPoint(x: 0, y: end), animated: false)
         return true
@@ -499,7 +534,7 @@ failures=0
 inkPages="readInk readInkNext readInkMenu readInkSettings readArt readInkArt"
 boundaryPages="readNightTheme readNightLive readDeepPatterns readDeepType readTurn readWarm readBack readNightNotes readDeepTOC readNightJump readDeepEditor readNightFailure"
 libraryPages="chartsBottom collectionBottom homeBottom libraryBottom shelfBottom adminBottom adminOpenBottom categoryAllBottom recentFilledBottom notesFilledBottom topicsBottom home homeHeld categories categoryBooks categoryAll admin adminOpen adminCode adminClosed adminRevoke selection shelf detail homeMiddle homeLast launch rank rankFilled avatar library navigation filtered profile login register recent recentFilled search empty topics charts collection authors notes notesFilled connectionError syncError"
-readerPages="read read2 readMenu readMenuHeld readInkHeld readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
+readerPages="read readSong readKai readXiaoWei readPageNote readScrollNote readExcerpt read2 readMenu readMenuHeld readInkHeld readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
 case "${GALLERY_SUITE:-all}" in
     library) pages="$libraryPages" ;;
     reader) pages="$readerPages" ;;
