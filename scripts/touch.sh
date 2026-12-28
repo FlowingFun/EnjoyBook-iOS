@@ -77,7 +77,7 @@ target=project.new_target(:ui_test_bundle,'ReaderTap',:ios,'17.0')
 target.add_dependency(app)
 target.add_file_references([project.main_group.new_file('ReaderTap.swift')])
 target.build_configurations.each do |c|
- c.build_settings.merge!({'PRODUCT_BUNDLE_IDENTIFIER'=>'app.enjoybook.ui','SWIFT_VERSION'=>'5.0','TEST_TARGET_NAME'=>'EnjoyBook','GENERATE_INFOPLIST_FILE'=>'YES','INFOPLIST_FILE'=>'','ASSETCATALOG_COMPILER_APPICON_NAME'=>''})
+ c.build_settings.merge!({'PRODUCT_NAME'=>'ReaderTap','PRODUCT_MODULE_NAME'=>'ReaderTap','PRODUCT_BUNDLE_IDENTIFIER'=>'app.enjoybook.ui','SWIFT_VERSION'=>'5.0','TEST_TARGET_NAME'=>'EnjoyBook','GENERATE_INFOPLIST_FILE'=>'YES','INFOPLIST_FILE'=>'','ASSETCATALOG_COMPILER_APPICON_NAME'=>''})
 end
 project.save
 scheme=Xcodeproj::XCScheme.new
@@ -88,6 +88,6 @@ scheme.save_as('EnjoyBook.xcodeproj','ReaderTap',true)
 RUBY
 result=0
 xcodebuild -project EnjoyBook.xcodeproj -scheme ReaderTap -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO -derivedDataPath DerivedData -resultBundlePath Tap.xcresult ENJOYBOOK_API_BASE_URL=https://example.org/enjoy-book test > tap.log 2>&1 || result=$?
-grep -E 'error:|Test Case|failed|passed|Warning:' tap.log |cut -c1-255|tail -25
+grep -E 'error:|note: Target|Test Case|failed|passed|Warning:' tap.log |cut -c1-255|tail -25
 xcrun xcresulttool export attachments --path Tap.xcresult --output-path "$PWD/attachments" && cp -R attachments/. screens/ || true
 exit "$result"
