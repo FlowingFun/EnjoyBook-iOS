@@ -26,6 +26,8 @@
 		BC3000000000000000000001 /* Lucide-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = BC3000000000000000000002 /* Lucide-LICENSE.txt */; };
 		BC4000000000000000000001 /* OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = BC4000000000000000000002 /* OFL.txt */; };
 		BC5000000000000000000001 /* ReaderSong.otf in Resources */ = {isa = PBXBuildFile; fileRef = BC5000000000000000000002 /* ReaderSong.otf */; };
+		BC6000000000000000000001 /* ReaderKai.ttf in Resources */ = {isa = PBXBuildFile; fileRef = BC6000000000000000000002 /* ReaderKai.ttf */; };
+		BC7000000000000000000001 /* ReaderXiaoWei.ttf in Resources */ = {isa = PBXBuildFile; fileRef = BC7000000000000000000002 /* ReaderXiaoWei.ttf */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -48,6 +50,8 @@
 		BC3000000000000000000002 /* Lucide-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = Lucide-LICENSE.txt; sourceTree = "<group>"; };
 		BC4000000000000000000002 /* OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OFL.txt; sourceTree = "<group>"; };
 		BC5000000000000000000002 /* ReaderSong.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = ReaderSong.otf; sourceTree = "<group>"; };
+		BC6000000000000000000002 /* ReaderKai.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = ReaderKai.ttf; sourceTree = "<group>"; };
+		BC7000000000000000000002 /* ReaderXiaoWei.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = ReaderXiaoWei.ttf; sourceTree = "<group>"; };
 		CA029650853C7DDA3EFE477F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		8455DD6E5B4F18E5C3DFF340 /* EnjoyBook.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = EnjoyBook.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -83,6 +87,8 @@
 				BC3000000000000000000002 /* Lucide-LICENSE.txt */,
 				BC4000000000000000000002 /* OFL.txt */,
 				BC5000000000000000000002 /* ReaderSong.otf */,
+				BC6000000000000000000002 /* ReaderKai.ttf */,
+				BC7000000000000000000002 /* ReaderXiaoWei.ttf */,
 				CA029650853C7DDA3EFE477F /* Info.plist */,
 			);
 			path = EnjoyBook;
@@ -194,6 +200,8 @@
 				BC3000000000000000000001 /* Lucide-LICENSE.txt in Resources */,
 				BC4000000000000000000001 /* OFL.txt in Resources */,
 				BC5000000000000000000001 /* ReaderSong.otf in Resources */,
+				BC6000000000000000000001 /* ReaderKai.ttf in Resources */,
+				BC7000000000000000000001 /* ReaderXiaoWei.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

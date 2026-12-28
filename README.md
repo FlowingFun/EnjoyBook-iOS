@@ -26,7 +26,7 @@ SwiftUI、TextKit 和 URLSession 实现的 iPhone / iPad 客户端，支持 iOS 
 
 导航、登录和阅读工具沿用 Web 版 Lucide 图标。见 [图标许可](EnjoyBook/Lucide-LICENSE.txt)。
 
-正文由 TextKit 按实际可用宽高分页。拖动翻页时可以预览相邻页，轻点中间区域显示或隐藏操作栏。开启减弱动态效果后取消滑动动画。内置宋体沿用网页的 Noto Serif CJK SC 字符子集，见 [字体许可](EnjoyBook/OFL.txt)。
+正文由 TextKit 按实际可用宽高分页。拖动翻页时可以预览相邻页，轻点中间区域显示或隐藏操作栏。开启减弱动态效果后取消滑动动画。排版支持系统黑体、[思源宋体 CN Medium](https://github.com/adobe-fonts/source-han-serif/tree/release/SubsetOTF/CN)、[霞鹜文楷 Regular](https://github.com/lxgw/LxgwWenKai/releases/tag/v1.530) 和 [站酷小薇](https://github.com/google/fonts/tree/main/ofl/zcoolxiaowei)，均可离线使用。长按正文选择文字，在系统菜单中点「写笔记」即可带入摘录。内置字体未经修改，见 [字体许可](EnjoyBook/OFL.txt)。
 
 在安装了 iOS 模拟器的 Mac 上运行 `bash scripts/simulator.sh` 可生成合成数据的页面截图，检查小屏、常用手机和横屏下的正文尺寸、页间连续性与字体加载。预览脚本仅修改临时构建目录。
 

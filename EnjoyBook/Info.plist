@@ -5,7 +5,7 @@
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>UIAppFonts</key>
-	<array><string>ReaderSong.otf</string></array>
+	<array><string>ReaderSong.otf</string><string>ReaderKai.ttf</string><string>ReaderXiaoWei.ttf</string></array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>zh_CN</string>
 	<key>CFBundleDisplayName</key>
