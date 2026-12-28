@@ -16,6 +16,7 @@ struct MainTabView: View {
             // Reserve the actual dock height even when a pushed destination resets safe-area insets.
             BookDock().fixedSize(horizontal: false, vertical: true)
         }
+        .background(InputDismissal())
         .background(Glacier.background.ignoresSafeArea())
         .scrollIndicators(.hidden)
         .overlay {
@@ -173,5 +174,69 @@ private struct DockLabel: View, Equatable {
             Text(title).font(.system(size: 11, weight: active ? .semibold : .medium))
         }
         .foregroundStyle(active ? Glacier.action : Glacier.nav)
+    }
+}
+
+// A single observer per scene, including presented sheets. There is no
+// window gesture while the user is browsing, selecting prose or turning pages.
+private struct InputDismissal: UIViewRepresentable {
+    func makeUIView(context: Context) -> Observer {
+        let observer = Observer()
+        observer.isUserInteractionEnabled = false
+        return observer
+    }
+    func updateUIView(_ uiView: Observer, context: Context) {}
+
+    @MainActor final class Observer: UIView, UIGestureRecognizerDelegate {
+        private weak var input: UIView?
+        private lazy var outside: UITapGestureRecognizer = {
+            let tap = UITapGestureRecognizer(target: self, action: #selector(finishEditing))
+            tap.cancelsTouchesInView = false
+            tap.delaysTouchesEnded = false
+            tap.delegate = self
+            return tap
+        }()
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            let center = NotificationCenter.default
+            center.removeObserver(self)
+            detach()
+            guard window != nil else { return }
+            for name in [UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification] {
+                center.addObserver(self, selector: #selector(began(_:)), name: name, object: nil)
+            }
+            for name in [UITextField.textDidEndEditingNotification, UITextView.textDidEndEditingNotification] {
+                center.addObserver(self, selector: #selector(ended(_:)), name: name, object: nil)
+            }
+        }
+
+        @objc private func began(_ note: Notification) {
+            guard let field = note.object as? UIView, let window, field.window === window else { return }
+            if let text = field as? UITextView, !text.isEditable { return }
+            input = field
+            if outside.view !== window { window.addGestureRecognizer(outside) }
+        }
+        @objc private func ended(_ note: Notification) {
+            if let field = note.object as? UIView, input === field { detach() }
+        }
+        private func detach() {
+            outside.view?.removeGestureRecognizer(outside)
+            input = nil
+        }
+        @objc private func finishEditing() {
+            guard let input, input.isFirstResponder else { detach(); return }
+            input.resignFirstResponder()
+        }
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let input, input.isFirstResponder, touch.window === window else { return false }
+            var current = touch.view
+            while let view = current {
+                if view === input || view is UITextField || view is UITextView { return false }
+                current = view.superview
+            }
+            return !input.bounds.contains(touch.location(in: input))
+        }
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
 }

@@ -194,11 +194,13 @@ extension View {
 struct CatalogSearchField: View {
     let prompt: String
     @Binding var query: String
+    @FocusState private var editing: Bool
 
     var body: some View {
         HStack {
             Glyph("search", 17)
             TextField(prompt, text: $query, prompt: Text(prompt).foregroundColor(Glacier.muted))
+                .focused($editing).onSubmit { editing = false }
                 .font(.system(size: 16)).textFieldStyle(.plain).submitLabel(.search)
             if !query.isEmpty {
                 Button { query = "" } label: {
@@ -206,6 +208,7 @@ struct CatalogSearchField: View {
                 }.buttonStyle(.glacier).accessibilityLabel("清空搜索")
             }
         }.foregroundStyle(Glacier.detail).padding(.horizontal, 16).frame(height: 44).liquid(Capsule())
+        .onDisappear { editing = false }
     }
 }
 

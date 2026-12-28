@@ -94,6 +94,10 @@ struct LoginView: View {
         }
         .disabled(store.busy).scrollDismissesKeyboard(.interactively)
         .onAppear { server = store.address; store.message = nil }
+        .onChange(of: name) { store.message = nil }
+        .onChange(of: password) { store.message = nil }
+        .onChange(of: code) { store.message = nil }
+        .onChange(of: server) { store.message = nil }
     }
 
     private func hint(_ value: String) -> Text {

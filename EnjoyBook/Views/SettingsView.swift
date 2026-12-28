@@ -58,6 +58,14 @@ struct SettingsView: View {
             }
         }
         .sheet(isPresented: $avatar) { AvatarPanel().buttonStyle(.glacier).scrollIndicators(.hidden).preferredColorScheme(.light) }
+        .task(id: status) {
+            guard !status.isEmpty else { return }
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            status = ""
+        }
+        .onChange(of: store.tab) { _, tab in
+            if tab != 3 { status = ""; confirmLogout = false }
+        }
         .onChange(of: store.account?.uid) {
             inviteCodes.removeAll()
             update = nil
@@ -215,6 +223,8 @@ private struct InvitationManager: View {
         .task { await request() }
         .refreshable { await request() }
         .onChange(of: scenePhase) { if scenePhase == .active { Task { await request() } } }
+        .onChange(of: filter) { copied = nil }
+        .onDisappear { copied = nil; pending = nil }
         .task(id: copied) {
             guard copied != nil else { return }
             try? await Task.sleep(for: .seconds(2))
@@ -516,9 +526,10 @@ private struct AvatarPanel: View {
         .presentationDetents([.height(460), .large])
         .task(id: photo) {
             guard let photo else { return }
+            failed = false
             guard let data = try? await photo.loadTransferable(type: Data.self), !Task.isCancelled,
                   let image = UIImage(data: data), let small = await image.byPreparingThumbnail(ofSize: CGSize(width: 220, height: 220)),
-                  let jpg = small.jpegData(compressionQuality: 0.72), jpg.count <= 48_750 else { failed = true; return }
+                  let jpg = small.jpegData(compressionQuality: 0.72), jpg.count <= 48_750 else { if !Task.isCancelled { failed = true }; return }
             if !Task.isCancelled { set("data:image/jpeg;base64," + jpg.base64EncodedString()) }
         }
     }
