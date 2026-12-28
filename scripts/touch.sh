@@ -7,6 +7,37 @@ cat > ReaderTap.swift <<'SWIFT'
 import XCTest
 
 class ReaderTap: XCTestCase {
+    @MainActor func testOutsideFields() {
+        for screen in ["login", "readSearch", "readTOC", "library"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["SCREEN"] = screen
+            app.launch()
+            let field = app.textFields.firstMatch
+            guard field.waitForExistence(timeout: 32) else { XCTFail(screen); continue }
+            sleep(2)
+            field.tap()
+            guard app.keyboards.firstMatch.waitForExistence(timeout: 6) else { XCTFail(screen + " keyboard"); continue }
+            sleep(1)
+            field.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.exists, screen)
+            if screen == "login" {
+                app.staticTexts["欢迎回来"].firstMatch.tap()
+            } else if screen == "library" {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.17,dy: 0.15)).tap()
+            } else {
+                let title = screen == "readTOC" ? "目录" : "书内搜索"
+                app.navigationBars[title].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5,dy: 0.5)).tap()
+            }
+            sleep(2)
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "keyboard-" + screen
+            shot.lifetime = .keepAlways
+            add(shot)
+            XCTAssertFalse(app.keyboards.firstMatch.exists, screen)
+            XCTAssertTrue(field.exists, screen)
+            app.terminate()
+        }
+    }
     @MainActor func testOutside() {
         let app = XCUIApplication()
         app.launchEnvironment["SCREEN"] = "readMenu"
@@ -58,5 +89,5 @@ RUBY
 result=0
 xcodebuild -project EnjoyBook.xcodeproj -scheme ReaderTap -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO -derivedDataPath DerivedData -resultBundlePath Tap.xcresult ENJOYBOOK_API_BASE_URL=https://example.org/enjoy-book test > tap.log 2>&1 || result=$?
 grep -E 'error:|Test Case|failed|passed|Warning:' tap.log |cut -c1-255|tail -25
-xcrun xcresulttool export attachments --path Tap.xcresult --output-path "$PWD/screens" || true
+xcrun xcresulttool export attachments --path Tap.xcresult --output-path "$PWD/attachments" && cp -R attachments/. screens/ || true
 exit "$result"
