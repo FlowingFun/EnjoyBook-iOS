@@ -7,12 +7,12 @@ permissions:
   contents: read
 jobs:
   preview:
-    runs-on: macos-15
+    runs-on: macos-26-intel
     timeout-minutes: 38
     strategy:
       fail-fast: false
       matrix:
-        suite: [library, reader]
+        suite: [reader, library]
     env:
       GALLERY_SUITE: ${{ matrix.suite }}
     steps:

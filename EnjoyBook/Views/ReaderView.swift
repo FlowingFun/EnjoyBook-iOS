@@ -311,69 +311,129 @@ struct ReaderView: View {
         return Int(value * 100 / Double(max(1, last.offset + last.n)))
     }
 
-    var body: some View {
+    private var viewport: some View {
+        GeometryReader { geometry in
+            ZStack {
+                if let failure, !hasPage {
+                    ContentUnavailableView {
+                        Label("暂时无法打开", image: "eb-book-open")
+                    } description: {
+                        Text(failure)
+                    } actions: {
+                        Button("重试") { request.id = UUID() }
+                    }
+                } else if loading && !hasPage { ProgressView() }
+                else if let plate {
+                    PlateView(image: plate, size: geometry.size, turn: turn).id(zoomReset)
+                } else if pages.ranges.indices.contains(page) {
+                    if scroll {
+                        PageView(viewport: geometry.size, text: pages.text, scroll: true, ratio: ratio,
+                                 selectionChanged: { _ in }, links: links,
+                                 turn: { if focus { turn($0) } else { toggleControls() } })
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .clipped()
+                    } else {
+                        PageSpread(pages: pages, page: page,
+                                   previous: page == 0 ? buffer.cached(ch - 1, metrics)?.pages : nil,
+                                   next: page + 1 == pages.ranges.count ? buffer.cached(ch + 1, metrics)?.pages : nil,
+                                   enteringBackwards: enteringBackwards, focus: focus, paper: paper,
+                                   texture: texture, margin: margin,
+                                   links: links, turn: turn)
+                    }
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .onChange(of: geometry.size, initial: true) { _, value in size = value }
+        }
+
+    }
+
+    private var pageFooter: some View {
+        HStack(spacing: 0) {
+            Button {
+                targetPercent = Double(progress)
+                sheet = .jump
+            } label: {
+                Text(book.isAlbum ? "\(ch + 1) / \(toc.count)" :
+                        scroll ? "第 \(ch + 1) 章" : "\(page + 1) / \(pages.ranges.count)")
+            }
+            Spacer()
+            if let issue = store.syncIssue { Text(issue).lineLimit(1) }
+            else if showPrevious && trail.origin != nil {
+                Button("返回原进度") { jumpBack() }.foregroundStyle(paper.accent)
+                Button { showPrevious = false } label: { Glyph("x", 12).frame(width: 36, height: 36) }
+                    .accessibilityLabel("关闭返回提示")
+            } else if endOfBook {
+                Button("全书完 · 返回") { exitReader() }
+            } else if !book.isAlbum && (scroll ? reachedEnd : page == pages.ranges.count - 1) {
+                Button("下一章 ›") { turn(1) }
+            }
+            Spacer()
+            Button("\(progress)%") { toggleControls() }
+        }
+        .frame(height: 36).opacity(focus && hasPage ? 1 : 0).disabled(!focus || loading || failure != nil)
+    }
+
+    private func readerPanel(_ panel: Panel) -> some View {
+        NavigationStack {
+            Group {
+                switch panel {
+                case .contents: contents
+                case .note: editor
+                case .settings: settings
+                case .colors: colors
+                case .jump: jump
+                case .notes: notes
+                case .search: searchPanel
+                case .share: ExcerptPanel(title: book.t, chapter: selectedHeading, excerpt: selectedExcerpt)
+                }
+            }
+            .buttonStyle(.glacier)
+            .scrollContentBackground(.hidden)
+            .background(paper.background.ignoresSafeArea())
+            .toolbarColorScheme(panelScheme, for: .navigationBar)
+            .foregroundStyle(Color(uiColor: paper.ink))
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    SheetCloseButton(inToolbar: true) {
+                        if panel == .note && draftChanged { confirmDiscard = true }
+                        else { sheet = nil }
+                    }
+                }
+            }
+        }
+        // A sheet owns its UIKit appearance, even when the reader underneath
+        // already uses a dark paper. Update it while the picker is still open.
+        .environment(\.inkButtons, paper.eink)
+        .environment(\.colorScheme, panelScheme)
+        .preferredColorScheme(panelScheme)
+        .presentationBackground(paper.background)
+        .tint(paper.accent)
+        .presentationCornerRadius(paper.eink ? 12 : nil)
+        .interactiveDismissDisabled(panel == .note && draftChanged)
+        .alert("放弃这条未保存的笔记？", isPresented: $confirmDiscard) {
+            Button("继续编辑", role: .cancel) {}
+            Button("放弃", role: .destructive) {
+                thought = ""
+                quote = ""
+                sheet = nil
+            }
+        }
+        .scrollIndicators(.hidden)
+        .presentationDragIndicator(.hidden)
+        .presentationDetents([.height(panel == .jump ? 290 : panel == .settings ? 616 : 505), .large])
+        .presentationBackgroundInteraction(.disabled)
+    }
+
+    private var readingSurface: some View {
         VStack(spacing: 0) {
             Button { toggleControls() } label: {
                 Text(page == 0 && !book.isAlbum && !scroll ? book.t : heading).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading).frame(height: 42)
             }
             .opacity(focus ? 1 : 0).disabled(!focus)
-            GeometryReader { geometry in
-                ZStack {
-                    if let failure, !hasPage {
-                        ContentUnavailableView {
-                            Label("暂时无法打开", image: "eb-book-open")
-                        } description: {
-                            Text(failure)
-                        } actions: {
-                            Button("重试") { request.id = UUID() }
-                        }
-                    } else if loading && !hasPage { ProgressView() }
-                    else if let plate {
-                        PlateView(image: plate, size: geometry.size, turn: turn).id(zoomReset)
-                    } else if pages.ranges.indices.contains(page) {
-                        if scroll {
-                            PageView(viewport: geometry.size, text: pages.text, scroll: true, ratio: ratio,
-                                     selectionChanged: { _ in }, links: links,
-                                     turn: { if focus { turn($0) } else { toggleControls() } })
-                                .frame(width: geometry.size.width, height: geometry.size.height)
-                                .clipped()
-                        } else {
-                            PageSpread(pages: pages, page: page,
-                                       previous: page == 0 ? buffer.cached(ch - 1, metrics)?.pages : nil,
-                                       next: page + 1 == pages.ranges.count ? buffer.cached(ch + 1, metrics)?.pages : nil,
-                                       enteringBackwards: enteringBackwards, focus: focus, paper: paper,
-                                       texture: texture, margin: margin,
-                                       links: links, turn: turn)
-                        }
-                    }
-                }
-                .frame(width: geometry.size.width, height: geometry.size.height)
-                .onChange(of: geometry.size, initial: true) { _, value in size = value }
-            }
-            HStack(spacing: 0) {
-                Button {
-                    targetPercent = Double(progress)
-                    sheet = .jump
-                } label: {
-                    Text(book.isAlbum ? "\(ch + 1) / \(toc.count)" :
-                            scroll ? "第 \(ch + 1) 章" : "\(page + 1) / \(pages.ranges.count)")
-                }
-                Spacer()
-                if let issue = store.syncIssue { Text(issue).lineLimit(1) }
-                else if showPrevious && trail.origin != nil {
-                    Button("返回原进度") { jumpBack() }.foregroundStyle(paper.accent)
-                    Button { showPrevious = false } label: { Glyph("x", 12).frame(width: 36, height: 36) }
-                        .accessibilityLabel("关闭返回提示")
-                } else if endOfBook {
-                    Button("全书完 · 返回") { exitReader() }
-                } else if !book.isAlbum && (scroll ? reachedEnd : page == pages.ranges.count - 1) {
-                    Button("下一章 ›") { turn(1) }
-                }
-                Spacer()
-                Button("\(progress)%") { toggleControls() }
-            }
-            .frame(height: 36).opacity(focus && hasPage ? 1 : 0).disabled(!focus || loading || failure != nil)
+            viewport
+            pageFooter
         }
         .buttonStyle(.glacier)
         .font(.system(size: 12).monospacedDigit())
@@ -417,6 +477,10 @@ struct ReaderView: View {
         }
         .overlay { Color.black.opacity(shade).ignoresSafeArea().allowsHitTesting(false) }
         .preferredColorScheme(autoNight ? nil : (paper.night ? .dark : .light))
+    }
+
+    var body: some View {
+        readingSurface
         .onChange(of: systemScheme, initial: true) { _, scheme in
             if autoNight { theme = scheme == .dark ? nightPaper : dayPaper }
         }
@@ -454,54 +518,7 @@ struct ReaderView: View {
             if sheet == nil { resetDraft() }
             syncPreferences()
         }) { panel in
-            NavigationStack {
-                Group {
-                    switch panel {
-                    case .contents: contents
-                    case .note: editor
-                    case .settings: settings
-                    case .colors: colors
-                    case .jump: jump
-                    case .notes: notes
-                    case .search: searchPanel
-                    case .share: ExcerptPanel(title: book.t, chapter: selectedHeading, excerpt: selectedExcerpt)
-                    }
-                }
-                .buttonStyle(.glacier)
-                .scrollContentBackground(.hidden)
-                .background(paper.background.ignoresSafeArea())
-                .toolbarColorScheme(panelScheme, for: .navigationBar)
-                .foregroundStyle(Color(uiColor: paper.ink))
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        SheetCloseButton(inToolbar: true) {
-                            if panel == .note && draftChanged { confirmDiscard = true }
-                            else { sheet = nil }
-                        }
-                    }
-                }
-            }
-            // A sheet owns its UIKit appearance, even when the reader underneath
-            // already uses a dark paper. Update it while the picker is still open.
-            .environment(\.inkButtons, paper.eink)
-            .environment(\.colorScheme, panelScheme)
-            .preferredColorScheme(panelScheme)
-            .presentationBackground(paper.background)
-            .tint(paper.accent)
-            .presentationCornerRadius(paper.eink ? 12 : nil)
-            .interactiveDismissDisabled(panel == .note && draftChanged)
-            .alert("放弃这条未保存的笔记？", isPresented: $confirmDiscard) {
-                Button("继续编辑", role: .cancel) {}
-                Button("放弃", role: .destructive) {
-                    thought = ""
-                    quote = ""
-                    sheet = nil
-                }
-            }
-            .scrollIndicators(.hidden)
-            .presentationDragIndicator(.hidden)
-            .presentationDetents([.height(panel == .jump ? 290 : panel == .settings ? 616 : 505), .large])
-            .presentationBackgroundInteraction(.disabled)
+            readerPanel(panel)
         }
     }
 
