@@ -235,7 +235,7 @@ struct ReaderView: View {
         VStack {
             HStack {
                 Glyph("search", 17)
-                TextField("搜本书正文", text: Binding(get: { searchTerm }, set: setSearch))
+                TextField("搜本书正文", text: Binding(get: { searchTerm }, set: { value in setSearch(value) }))
                     .submitLabel(.search).onSubmit { findText() }
                 if !searchTerm.isEmpty {
                     Button { setSearch("") } label: { Glyph("x", 16).frame(width: 36, height: 44) }.accessibilityLabel("清空搜索")
