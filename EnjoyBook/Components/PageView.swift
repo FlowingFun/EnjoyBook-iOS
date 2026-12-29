@@ -384,7 +384,11 @@ private struct LeafContent: View {
         // A new far neighbor starts fully occluded. Keep TextKit creation
         // out of the commit frame. Never defer a visible or dragged page.
         ZStack {
-            if prepared || revealed { leaf.content }
+            if prepared || revealed {
+                // A cold chapter can arrive during a slide. Its text must
+                // already be opaque in the first exposed strip of the page.
+                leaf.content.transition(.identity)
+            }
         }
         .task(id: revealed) {
             guard !prepared else { return }
@@ -393,6 +397,23 @@ private struct LeafContent: View {
             }
             prepared = true
         }
+    }
+}
+
+// A second backward turn may interrupt the first before it fills the screen.
+// The page now underneath must cover the viewport, even if its old offset
+// is still interpolating. Only the top page should slide over it.
+private struct LeafSlide: GeometryEffect {
+    var x: CGFloat
+    let backing: Bool
+
+    var animatableData: CGFloat {
+        get { x }
+        set { x = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: backing ? 0 : x, y: 0))
     }
 }
 
@@ -462,7 +483,7 @@ private struct PageMotion: View {
                         }
                         .allowsHitTesting(leaf.offset == 0)
                         .accessibilityHidden(leaf.offset != 0)
-                        .offset(x: position(leaf))
+                        .modifier(LeafSlide(x: position(leaf), backing: leaf.offset > 0))
                         .zIndex(-Double(leaf.offset))
                         .transition(insertion(leaf))
                 }

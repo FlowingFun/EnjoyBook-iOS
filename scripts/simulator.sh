@@ -199,7 +199,7 @@ cat >> EnjoyBook/Views/MainTabView.swift <<'SWIFT'
 SWIFT
 # An animatable probe in the simulator copy checks actual interpolated values,
 # not just the final destination. The shipping executable has no recorder.
-sed -i '' '/\.offset(x: position(leaf))/a\
+sed -i '' '/\.modifier(LeafSlide(x: position(leaf),/a\
                     .modifier(TurnProbe(fraction: position(leaf) / max(1, width)))
 ' EnjoyBook/Components/PageView.swift
 cat >> EnjoyBook/Components/PageView.swift <<'SWIFT'
