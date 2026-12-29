@@ -62,10 +62,7 @@ private struct TabRoots: View {
             do { try await Task.sleep(for: .milliseconds(260)) } catch { return }
             if store.tab == 0 && !visited.contains(1) { visited.insert(1) }
         }
-        .onChange(of: current, initial: true) { old, new in
-            if old != new {
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            }
+        .onChange(of: current, initial: true) { _, new in
             if !visited.contains(new) { visited.insert(new) }
         }
     }
@@ -73,18 +70,32 @@ private struct TabRoots: View {
     @ViewBuilder private func root<Content: View>(_ index: Int, _ current: Int,
                                                 @ViewBuilder content: () -> Content) -> some View {
         if current == index || visited.contains(index) {
-            NavigationStack {
-                content()
-                    .buttonStyle(.glacier)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .foregroundStyle(Glacier.ink)
-                    .background(Glacier.background.ignoresSafeArea())
-                    .toolbar(.hidden, for: .navigationBar)
-            }
+            TabStack(index: index, root: content()).equatable()
             .opacity(current == index ? 1 : 0)
             .allowsHitTesting(current == index)
             .accessibilityHidden(current != index)
             .transition(.identity)
+        }
+    }
+}
+
+// The four roots are parameterless. Route/session IDs sit outside this
+// boundary, so explicit navigation can still reset a stack. Observation
+// continues to update individual descendants when their data changes.
+private struct TabStack<Root: View>: View, Equatable {
+    let index: Int
+    let root: Root
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.index == rhs.index }
+
+    var body: some View {
+        NavigationStack {
+            root
+                .buttonStyle(.glacier)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .foregroundStyle(Glacier.ink)
+                .background(Glacier.background.ignoresSafeArea())
+                .toolbar(.hidden, for: .navigationBar)
         }
     }
 }
@@ -180,15 +191,29 @@ private struct DockLabel: View, Equatable {
 // A single observer per scene, including presented sheets. There is no
 // window gesture while the user is browsing, selecting prose or turning pages.
 private struct InputDismissal: UIViewRepresentable {
+    @Environment(AccountStore.self) private var store
     func makeUIView(context: Context) -> Observer {
         let observer = Observer()
         observer.isUserInteractionEnabled = false
         return observer
     }
-    func updateUIView(_ uiView: Observer, context: Context) {}
+    func updateUIView(_ uiView: Observer, context: Context) {
+        uiView.select(store.tab)
+    }
 
     @MainActor final class Observer: UIView, UIGestureRecognizerDelegate {
         private weak var input: UIView?
+        private var currentTab: Int?
+
+        // Don't walk the whole responder chain on every switch, especially
+        // during interactive dock drags with no field being edited.
+        func select(_ tab: Int) {
+            defer { currentTab = tab }
+            guard let currentTab, currentTab != tab, let field = input else { return }
+            Task { @MainActor [weak field] in
+                if field?.isFirstResponder == true { field?.resignFirstResponder() }
+            }
+        }
         private lazy var outside: UITapGestureRecognizer = {
             let tap = UITapGestureRecognizer(target: self, action: #selector(finishEditing))
             tap.cancelsTouchesInView = false
