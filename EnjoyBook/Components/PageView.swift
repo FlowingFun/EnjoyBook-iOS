@@ -271,15 +271,17 @@ final class Pages: @unchecked Sendable {
         let key = NSNumber(value: page)
         if let cached = slices.object(forKey: key) { return cached }
         let range = ranges[page]
-        let result = NSMutableAttributedString(attributedString: text.attributedSubstring(from: range))
+        let fragment = text.attributedSubstring(from: range)
+        var immutable = fragment
         if range.location > 0, (text.string as NSString).character(at: range.location - 1) != 10,
-           let style = result.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle,
+           let style = fragment.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle,
            let adjusted = style.mutableCopy() as? NSMutableParagraphStyle {
+            let result = NSMutableAttributedString(attributedString: fragment)
             adjusted.firstLineHeadIndent = 0
             let first = (result.string as NSString).paragraphRange(for: NSRange(location: 0, length: 0))
             result.addAttribute(.paragraphStyle, value: adjusted, range: first)
+            immutable = NSAttributedString(attributedString: result)
         }
-        let immutable = NSAttributedString(attributedString: result)
         slices.setObject(immutable, forKey: key)
         return immutable
     }
@@ -359,6 +361,33 @@ struct PageSpread: View {
     }
 }
 
+private struct LeafContent: View {
+    let leaf: PageSpread.Leaf
+    let revealed: Bool
+    @State private var prepared: Bool
+
+    init(leaf: PageSpread.Leaf, revealed: Bool) {
+        self.leaf = leaf
+        self.revealed = revealed
+        _prepared = State(initialValue: revealed)
+    }
+
+    var body: some View {
+        // A new far neighbor starts fully occluded. Keep TextKit creation
+        // out of the commit frame. Never defer a visible or dragged page.
+        ZStack {
+            if prepared || revealed { leaf.content }
+        }
+        .task(id: revealed) {
+            guard !prepared else { return }
+            if !revealed {
+                do { try await Task.sleep(for: .milliseconds(48)) } catch { return }
+            }
+            prepared = true
+        }
+    }
+}
+
 // Only this layer observes continuous finger motion. Text, selection handlers
 // and page identities are constructed by PageSpread outside the gesture loop.
 private struct PageMotion: View {
@@ -400,7 +429,7 @@ private struct PageMotion: View {
     var body: some View {
         ZStack {
             ForEach(neighbors) { leaf in
-                leaf.content
+                LeafContent(leaf: leaf, revealed: leaf.offset == 0 || displacement != 0)
                     .frame(width: size.width, height: size.height)
                     .clipped()
                     .padding(.horizontal, margin)
@@ -625,7 +654,7 @@ struct PageView: UIViewRepresentable {
                 } else {
                     sections = [Section(layout: links.layout, chapter: links.chapter, origin: -parent.base)]
                     tv.attributedText = parent.text
-                    tv.setContentOffset(.zero, animated: false)
+                    if tv.contentOffset != .zero { tv.setContentOffset(.zero, animated: false) }
                 }
                 paint()
             } else if oldMarks != links.marks || oldFocus != links.focusRange { paint() }

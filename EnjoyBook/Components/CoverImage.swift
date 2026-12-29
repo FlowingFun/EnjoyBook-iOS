@@ -286,17 +286,42 @@ struct CachedCover<Content: View, Placeholder: View>: View {
     var body: some View {
         let image = loaded?.0 == url ? loaded?.1 : url.flatMap { CoverCache.shared.cached($0) }
         Group {
-            if let image { content(Image(uiImage: image)) }
-            else { placeholder() }
+            if let image {
+                content(Image(uiImage: image))
+            } else if let url {
+                // Keep the fixed cover geometry. A cache hit never installs
+                // a task, and fast flings skip typesetting placeholder titles.
+                CoverMiss(url: url, loaded: $loaded, placeholder: placeholder)
+            } else {
+                placeholder()
+            }
         }
         .onDisappear { if loaded != nil { loaded = nil } }
+    }
+}
+
+private struct CoverMiss<Placeholder: View>: View {
+    let url: URL
+    @Binding var loaded: (URL, UIImage)?
+    let placeholder: () -> Placeholder
+    @State private var slow: URL?
+
+    var body: some View {
+        Group {
+            if slow == url { placeholder() }
+            else { Color(rgb: 0xE4F4FB) }
+        }
         .task(id: url) {
-            guard let url, image == nil else { return }
-            // Skip cells already off screen during a fast fling.
             do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
             if let value = await CoverCache.shared.image(url), !Task.isCancelled {
                 loaded = (url, value)
+            } else if !Task.isCancelled {
+                slow = url
             }
+        }
+        .task(id: url) {
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            slow = url
         }
     }
 }
