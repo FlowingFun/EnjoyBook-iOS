@@ -3,6 +3,7 @@ import XCTest
 final class TurnGestures: XCTestCase {
     @MainActor func testSwipeTapAndReverse() {
         let app = XCUIApplication()
+        app.launchEnvironment["TURN_GESTURES"] = "1"
         app.launch()
         func point(_ x: CGFloat, _ y: CGFloat = 0.48) -> XCUICoordinate {
             app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))

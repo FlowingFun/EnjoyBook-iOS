@@ -1,7 +1,7 @@
 name: Reader turn stress
 on:
   push:
-    branches: ['perf/reader-turns-*', 'reader/gestures-*', 'reader/ink-*']
+    branches: ['perf/reader-turns-*', 'reader/gestures-*', 'reader/ink-*', 'reader/compare-*']
   workflow_dispatch:
     inputs:
       base:

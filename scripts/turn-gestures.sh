@@ -12,7 +12,6 @@ s=p.read_text()
 pos=s.index('            Spacer()',s.index('private var pageFooter:'))
 s=s[:pos]+r'''            .accessibilityIdentifier("leaf-\(ch == 0 ? page + 1 - pages.ranges.count : page + 1)")
 ''' + '\n'+s[pos:]
-s=s[:s.index('        var wrong = 0, empty = 0')]+'    }\n}\n'
 p.write_text(s)
 PY
 ruby -rxcodeproj - <<'RUBY'

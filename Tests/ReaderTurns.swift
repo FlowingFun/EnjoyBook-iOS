@@ -27,6 +27,7 @@ extension ReaderView {
         let second = try! await prepare(1, metrics)
         precondition(second.pages.ranges.count >= 4)
         try? await Task.sleep(for: .milliseconds(700))
+        if ProcessInfo.processInfo.environment["TURN_GESTURES"] == "1" { return }
         var wrong = 0, empty = 0, crossings = 0, moves = 0, progressErrors = 0
         let check: (Int) -> Void = { expected in
             let expectedChapter = expected <= last ? 0 : 1

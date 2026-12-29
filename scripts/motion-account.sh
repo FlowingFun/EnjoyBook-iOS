@@ -1,6 +1,10 @@
 #!/bin/bash
 # Only run in an exported temporary simulator source tree.
 set -eu
+if [[ -e .git || "$PWD" == "$(cd "$(dirname "$0")/.." && pwd)" ]]; then
+    echo "Use scripts/motion.sh or scripts/reader-turns.sh to create an isolated build." >&2
+    exit 1
+fi
 sed -i '' 's/try await client.fetch("state", method: "PUT", body: body)/Revision(rev: base.rev + 1)/' EnjoyBook/Core/AccountStore.swift
 cat >> EnjoyBook/Core/AccountStore.swift <<'SWIFT'
 extension AccountStore {
