@@ -1133,6 +1133,7 @@ struct ReaderView: View {
         focus = true
         quote = ""
         if !book.isAlbum && !scroll && pages.ranges.indices.contains(page + delta) {
+            enteringBackwards = delta < 0 && !paper.eink && !reduceMotion
             page += delta
             ratio = pages.starts[page]
             textOffset = max(0, pages.ranges[page].location - pages.header)

@@ -405,15 +405,22 @@ private struct LeafContent: View {
 // is still interpolating. Only the top page should slide over it.
 private struct LeafSlide: GeometryEffect {
     var x: CGFloat
-    let backing: Bool
+    var drag: CGFloat
+    let offset: Int
+    let backwards: Bool
 
-    var animatableData: CGFloat {
-        get { x }
-        set { x = newValue }
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(x, drag) }
+        set { x = newValue.first; drag = newValue.second }
     }
 
     func effectValue(size: CGSize) -> ProjectionTransform {
-        ProjectionTransform(CGAffineTransform(translationX: backing ? 0 : x, y: 0))
+        // On an immediate reversal the backing page becomes current before
+        // its old arrival animation ends. Discard that offset, but retain the
+        // interactive drag (including springing back after a cancelled drag).
+        let resting = offset == 0 && !backwards ? 0 : x
+        let shift = offset > 0 ? 0 : resting + drag
+        return ProjectionTransform(CGAffineTransform(translationX: shift, y: 0))
     }
 }
 
@@ -470,6 +477,7 @@ private struct PageMotion: View {
                     .clipped()
             } else {
                 ForEach(neighbors) { leaf in
+                    let resting: CGFloat = leaf.offset < 0 ? -width : 0
                     LeafContent(leaf: leaf, revealed: leaf.offset == 0 || displacement != 0)
                         .frame(width: size.width, height: size.height)
                         .clipped()
@@ -483,7 +491,8 @@ private struct PageMotion: View {
                         }
                         .allowsHitTesting(leaf.offset == 0)
                         .accessibilityHidden(leaf.offset != 0)
-                        .modifier(LeafSlide(x: position(leaf), backing: leaf.offset > 0))
+                        .modifier(LeafSlide(x: resting, drag: position(leaf) - resting,
+                                            offset: leaf.offset, backwards: enteringBackwards))
                         .zIndex(-Double(leaf.offset))
                         .transition(insertion(leaf))
                 }
