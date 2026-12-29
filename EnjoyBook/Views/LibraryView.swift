@@ -244,7 +244,11 @@ struct ShelfView: View {
             selected.formIntersection(store.browsing.shelf)
             if books.isEmpty { endSelection() }
         }
-        .onChange(of: store.tab) { _, tab in if tab != 2 && choosing { endSelection() } }
+        // Reading store.tab outside selection mode would rebuild the entire
+        // shelf (including the ID-to-book lookup) on every dock switch.
+        .onChange(of: choosing ? store.tab : 2) { _, tab in
+            if tab != 2 { endSelection() }
+        }
         .onDisappear { endSelection() }
     }
 

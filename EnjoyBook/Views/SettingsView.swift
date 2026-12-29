@@ -63,7 +63,8 @@ struct SettingsView: View {
             do { try await Task.sleep(for: .seconds(4)) } catch { return }
             status = ""
         }
-        .onChange(of: store.tab) { _, tab in
+        // Only transient UI needs to observe departure from this tab.
+        .onChange(of: status.isEmpty && !confirmLogout ? 3 : store.tab) { _, tab in
             if tab != 3 { status = ""; confirmLogout = false }
         }
         .onChange(of: store.account?.uid) {

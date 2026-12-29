@@ -83,32 +83,18 @@ private struct TabRoots: View {
     @ViewBuilder private func root<Content: View>(_ index: Int, _ current: Int,
                                                 @ViewBuilder content: () -> Content) -> some View {
         if current == index || visited.contains(index) {
-            TabStack(index: index, root: content()).equatable()
-                .opacity(current == index ? 1 : 0)
-                .allowsHitTesting(current == index)
-                .accessibilityHidden(current != index)
-                .transition(.identity)
-        }
-    }
-}
-
-// The four roots are parameterless. Route/session IDs sit outside this
-// boundary, so explicit navigation can still reset a stack. Observation
-// continues to update individual descendants when their data changes.
-private struct TabStack<Root: View>: View, Equatable {
-    let index: Int
-    let root: Root
-
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.index == rhs.index }
-
-    var body: some View {
-        NavigationStack {
-            root
-                .buttonStyle(.glacier)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .foregroundStyle(Glacier.ink)
-                .background(Glacier.background.ignoresSafeArea())
-                .toolbar(.hidden, for: .navigationBar)
+            NavigationStack {
+                content()
+                    .buttonStyle(.glacier)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .foregroundStyle(Glacier.ink)
+                    .background(Glacier.background.ignoresSafeArea())
+                    .toolbar(.hidden, for: .navigationBar)
+            }
+            .opacity(current == index ? 1 : 0)
+            .allowsHitTesting(current == index)
+            .accessibilityHidden(current != index)
+            .transition(.identity)
         }
     }
 }
