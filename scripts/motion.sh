@@ -22,7 +22,7 @@ for version in base candidate; do
 extension AccountStore {
     func setupMotion() {
         client = try! APIClient("https://example.org")
-        let books = (1...333).map { n in
+        let books = (1...1282).map { n in
             Book(i: String(n), t: "阅读样本第" + String(n) + "册", a: "示例作者", cat: "中国文学", sub: "散文", summary: nil,
                  edition: nil, lang: "zh", tags: nil, rank: n, pages: nil, added: n, n: 20000, revision: nil, previousPages: nil)
         }
@@ -54,12 +54,17 @@ extension ReaderView {
         prefetch()
         try? await Task.sleep(for: .seconds(1))
         await probe.begin()
+        var crossings = 0
         for i in 0..<18 {
+            let before = (ch, page)
             turn(i < 12 ? 1 : -1)
             try? await Task.sleep(for: .milliseconds(300))
+            precondition(i < 12 ? (ch, page) > before : (ch, page) < before, "Turn did not advance as requested")
+            if ch != before.0 { crossings += 1 }
         }
         probe.end("pages")
-        precondition(ch > 0 || page > 0)
+        precondition(crossings > 0)
+        probe.results["crossings"] = [Double(crossings)]
         probe.save()
     }
 }
@@ -68,26 +73,41 @@ SWIFT
     cd "$src"
 done
 # Alternate run order to reduce first-launch bias.
-for round in base1 candidate1 candidate2 base2; do
+for round in base1 candidate1 candidate2 base2 base3 candidate3; do
     version=${round%?}
     xcrun simctl uninstall "$udid" app.enjoybook.motion 2>/dev/null || true
     xcrun simctl install "$udid" "$out/$version/DerivedData/Build/Products/Release-iphonesimulator/EnjoyBook.app"
     container=$(xcrun simctl get_app_container "$udid" app.enjoybook.motion data)
-    xcrun simctl launch "$udid" app.enjoybook.motion
+    # FrontBoard registration can trail successful simctl installation.
+    for delay in 1 2 3 4; do
+        sleep "$delay"
+        if xcrun simctl launch "$udid" app.enjoybook.motion; then break; fi
+        if test "$delay" = 4; then exit 1; fi
+    done
     for attempt in {1..72}; do
         if test -f "$container/Documents/motion.json"; then break; fi
         sleep 1
     done
     cp "$container/Documents/motion.json" "$out/$round.json"
+    python3 - "$out/$round.json" <<'PY'
+import json, sys
+r=json.load(open(sys.argv[1]))
+print('round',sys.argv[1].split('/')[-1],{k:[len(v),sum(x>25 for x in v),round(max(v),2)] for k,v in r.items()})
+PY
     xcrun simctl terminate "$udid" app.enjoybook.motion
 done
 python3 - "$out" <<'PY'
 import json, pathlib, sys, math
 for variant in ['base','candidate']:
-    rows=[json.loads(f.read_text()) for f in pathlib.Path(sys.argv[1]).glob(variant+'*.json')]
+    rows=[json.loads(f.read_text()) for f in sorted(pathlib.Path(sys.argv[1]).glob(variant+'*.json'))]
     print('motion', variant, 'scrollDrift', [r['scrollDrift'] for r in rows])
-    for key in ['tabs','grid','pages']:
+    assert all(r['scrollDrift'][0] < 1 for r in rows), 'Library lost scroll position'
+    print('motion',variant,'crossings',[r['crossings'] for r in rows])
+    for key in ['startup','firstTabs','tabs','grid','pages']:
         times=sorted(x for row in rows for x in row[key])
-        print('motion',variant,key,'samples',len(times),'p95',round(times[math.ceil(len(times)*.95)-1],2),
+        print('rounds',variant,key,[(len(r[key]),sum(x>25 for x in r[key]),round(max(r[key]),2)) for r in rows])
+        missed=sum(max(0, round(t*60/1000)-1) for t in times)
+        print('motion',variant,key,'estimatedMisses',missed,'missPct',round(100*missed/(len(times)+missed),2),
+              'p99',round(times[math.ceil(len(times)*.99)-1],2),'samples',len(times),'p95',round(times[math.ceil(len(times)*.95)-1],2),
               'max',round(max(times),2),'over25ms',sum(t>25 for t in times),'over50ms',sum(t>50 for t in times))
 PY
