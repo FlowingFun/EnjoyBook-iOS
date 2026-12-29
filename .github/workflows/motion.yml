@@ -6,12 +6,12 @@ on:
         description: Compare with commit
         default: HEAD^
   push:
-    branches: [perf/motion]
+    branches: [perf/intel-133]
 permissions:
   contents: read
 jobs:
   compare:
-    runs-on: macos-15
+    runs-on: macos-26-intel
     timeout-minutes: 48
     steps:
       - uses: actions/checkout@v5

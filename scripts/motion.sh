@@ -22,7 +22,7 @@ for version in base candidate; do
 extension AccountStore {
     func setupMotion() {
         client = try! APIClient("https://example.org")
-        let books = (1...333).map { n in
+        let books = (1...1282).map { n in
             Book(i: String(n), t: "阅读样本第" + String(n) + "册", a: "示例作者", cat: "中国文学", sub: "散文", summary: nil,
                  edition: nil, lang: "zh", tags: nil, rank: n, pages: nil, added: n, n: 20000, revision: nil, previousPages: nil)
         }
@@ -54,12 +54,17 @@ extension ReaderView {
         prefetch()
         try? await Task.sleep(for: .seconds(1))
         await probe.begin()
+        var crossings = 0
         for i in 0..<18 {
+            let before = (ch, page)
             turn(i < 12 ? 1 : -1)
             try? await Task.sleep(for: .milliseconds(300))
+            precondition(i < 12 ? (ch, page) > before : (ch, page) < before, "Turn did not advance as requested")
+            if ch != before.0 { crossings += 1 }
         }
         probe.end("pages")
-        precondition(ch > 0 || page > 0)
+        precondition(crossings > 0)
+        probe.results["crossings"] = [Double(crossings)]
         probe.save()
     }
 }
@@ -86,8 +91,11 @@ import json, pathlib, sys, math
 for variant in ['base','candidate']:
     rows=[json.loads(f.read_text()) for f in pathlib.Path(sys.argv[1]).glob(variant+'*.json')]
     print('motion', variant, 'scrollDrift', [r['scrollDrift'] for r in rows])
-    for key in ['tabs','grid','pages']:
+    print('motion',variant,'crossings',[r['crossings'] for r in rows])
+    for key in ['firstTabs','tabs','grid','pages']:
         times=sorted(x for row in rows for x in row[key])
-        print('motion',variant,key,'samples',len(times),'p95',round(times[math.ceil(len(times)*.95)-1],2),
+        missed=sum(max(0, round(t*60/1000)-1) for t in times)
+        print('motion',variant,key,'estimatedMisses',missed,'missPct',round(100*missed/(len(times)+missed),2),
+              'p99',round(times[math.ceil(len(times)*.99)-1],2),'samples',len(times),'p95',round(times[math.ceil(len(times)*.95)-1],2),
               'max',round(max(times),2),'over25ms',sum(t>25 for t in times),'over50ms',sum(t>50 for t in times))
 PY
