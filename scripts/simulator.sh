@@ -21,7 +21,7 @@ extension AccountStore {
         let groups = page.hasPrefix("categor") ? Array(LibraryView.categories.dropFirst()) : ["中国文学"]
         let books = (1...15).map { i in
             let category = groups[(i - 1) % groups.count]
-            return Book(i: String(i), t: i == 3 ? "在潮汐与海风之间的漫长夏日" : "阅读样本第" + String(i) + "册", a: "示例作者", cat: category, sub: "散文随笔", summary: i == 1 ? "这是一段示例简介，记录沿海小城的清晨、傍晚和四季。潮水退去的时候，人们会沿着沙滩慢慢走回家。" : nil, edition: nil, lang: "zh", tags: nil, rank: i, pages: nil, added: i, n: 2000, revision: nil, previousPages: nil)
+            return Book(i: String(i), t: i == 3 ? "在潮汐与海风之间的漫长夏日" : "阅读样本第" + String(i) + "册", a: i == 1 ? "一位名字非常长的示例作者" : "示例作者", cat: category, sub: "散文随笔", summary: i == 1 ? "这是一段示例简介，记录沿海小城的清晨、傍晚和四季。潮水退去的时候，人们会沿着沙滩慢慢走回家。" : nil, edition: nil, lang: "zh", tags: nil, rank: i, pages: nil, added: i, n: 2000, revision: nil, previousPages: nil)
         }
         let rows = books.map { CollectionInfo.Entry(i: $0.i) }
         let topics = ["五大名家书房", "城市与远方", "读懂中国与时代", "文学地图", "走近自然", "夏日短篇"].enumerated().map { i, title in
@@ -620,7 +620,13 @@ import UIKit
 }
 SWIFT
 cat launch.swift >> EnjoyBook/EnjoyBookApp.swift
-udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"];print(next(i["udid"] for k in sorted(d,reverse=True) if "iOS" in k for i in d[k] if i["name"].startswith("iPhone") and "Pro Max" not in i["name"]))')
+runtime=$(xcrun simctl list runtimes available -j | python3 -c 'import json,sys;print([x["identifier"] for x in json.load(sys.stdin)["runtimes"] if "iOS" in x["identifier"]][-1])')
+if [[ "$GALLERY_SUITE" == compact ]];then
+  model="iPhone-SE-3rd-generation"
+else
+  model="iPad-mini-A17-Pro"
+fi
+udid=$(xcrun simctl create Review "com.apple.CoreSimulator.SimDeviceType.$model" "$runtime")
 xcrun simctl boot "$udid"
 xcodebuild -quiet -project EnjoyBook.xcodeproj -scheme EnjoyBook -configuration Debug -destination "platform=iOS Simulator,id=$udid" -derivedDataPath DerivedData ENJOYBOOK_API_BASE_URL=https://example.org/enjoy-book build
 xcrun simctl bootstatus "$udid" -b
@@ -634,6 +640,7 @@ libraryPages="chartsBottom collectionBottom homeBottom libraryBottom shelfBottom
 readerPages="read readWindow readLocation readZoom readCross readSearch readReturn readEnd readShare readHei readSong readKai readXiaoWei readPageNote readScrollNote readExcerpt read2 readMenu readMenuHeld readInkHeld readTOC readNotes readEditor readType readTheme readPatterns readJump readCream readMint readBlue readPink $boundaryPages $inkPages"
 case "${GALLERY_SUITE:-all}" in
     selection) pages="readExcerpt readCross readPageNote readScrollNote readShare" ;;
+    compact|tablet) pages="home homeBottom search";;
     library) pages="$libraryPages" ;;
     reader) pages="$readerPages" ;;
     *) pages="$libraryPages $readerPages" ;;

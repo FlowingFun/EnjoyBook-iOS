@@ -1,7 +1,7 @@
 name: iOS gallery
 on:
   push:
-    branches: [main, 'codex/ios-*']
+    branches: [reader/layout-132]
   workflow_dispatch:
     inputs:
       selection:
@@ -11,12 +11,12 @@ permissions:
   contents: read
 jobs:
   preview:
-    runs-on: macos-15
+    runs-on: macos-26-intel
     timeout-minutes: 48
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(inputs.selection && '["selection"]' || '["reader","library"]') }}
+        suite: [tablet]
     env:
       GALLERY_SUITE: ${{ matrix.suite }}
     steps:
