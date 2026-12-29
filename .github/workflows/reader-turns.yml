@@ -28,6 +28,9 @@ jobs:
             export GESTURES=1
           elif [[ "$GITHUB_REF_NAME" == reader/ink-* ]]; then
             export SIMCTL_CHILD_INK_TURNS=1
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+              BASE=$(git merge-base HEAD origin/main)
+            fi
           elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
             BASE=$(git merge-base HEAD origin/main)
           fi

@@ -97,8 +97,14 @@ extension Paper {
     var titleInk: UIColor { eink ? UIColor(Color(rgb: 0x161815)) : ink }
     var runningInk: Color { eink ? Color(rgb: 0x60645F) : Color(uiColor: ink).opacity(0.74) }
     var toolbarInk: Color { eink ? Color(rgb: 0x1D201C) : accent }
+    // Prefer the system typeface's native weight to outlining every glyph.
+    var systemWeight: UIFont.Weight {
+        if eink { return bold ? .bold : .medium }
+        return bold ? .semibold : .regular
+    }
     var stroke: CGFloat {
-        if face != .system && bold { return -2 }
+        if face == .system { return 0 }
+        if bold { return -2 }
         if !eink { return 0 }
         // TextKit expresses stroke as a percentage of the font size.
         return -26 / size
@@ -171,7 +177,7 @@ final class Pages: @unchecked Sendable {
     init(_ chapter: Chapter, images: [Int: ReaderImage], paper: Paper, size: CGSize) {
         self.size = size
         let font = paper.face.postScriptName.flatMap { UIFont(name: $0, size: paper.size) }
-            ?? UIFont.systemFont(ofSize: paper.size, weight: paper.bold ? .semibold : .regular)
+            ?? UIFont.systemFont(ofSize: paper.size, weight: paper.systemWeight)
         let style = NSMutableParagraphStyle()
         let height = paper.baselineDistance(font)
         style.minimumLineHeight = height
@@ -435,23 +441,31 @@ private struct PageMotion: View {
     }
     var body: some View {
         ZStack {
-            ForEach(neighbors) { leaf in
-                LeafContent(leaf: leaf, revealed: leaf.offset == 0 || displacement != 0)
+            if paper.eink, let sheet = neighbors.first {
+                // No sliding layers in ink mode. Reuse one selectable text
+                // view and its recognizers, even when the chapter changes.
+                sheet.content
                     .frame(width: size.width, height: size.height)
                     .clipped()
-                    .padding(.horizontal, margin)
-                    .contentShape(Rectangle())
-                    .background { if !paper.eink { paper.surface(texture: texture) } }
-                    .overlay(alignment: .trailing) {
-                        LinearGradient(colors: [.black.opacity(0.15), .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: 24).offset(x: 24).allowsHitTesting(false)
-                            .opacity(abs(position(leaf)) < width ? 1 : 0)
-                    }
-                    .allowsHitTesting(leaf.offset == 0)
-                    .accessibilityHidden(leaf.offset != 0)
-                    .offset(x: position(leaf))
-                    .zIndex(-Double(leaf.offset))
-                    .transition(insertion(leaf))
+            } else {
+                ForEach(neighbors) { leaf in
+                    LeafContent(leaf: leaf, revealed: leaf.offset == 0 || displacement != 0)
+                        .frame(width: size.width, height: size.height)
+                        .clipped()
+                        .padding(.horizontal, margin)
+                        .contentShape(Rectangle())
+                        .background { paper.surface(texture: texture) }
+                        .overlay(alignment: .trailing) {
+                            LinearGradient(colors: [.black.opacity(0.15), .clear], startPoint: .leading, endPoint: .trailing)
+                                .frame(width: 24).offset(x: 24).allowsHitTesting(false)
+                                .opacity(abs(position(leaf)) < width ? 1 : 0)
+                        }
+                        .allowsHitTesting(leaf.offset == 0)
+                        .accessibilityHidden(leaf.offset != 0)
+                        .offset(x: position(leaf))
+                        .zIndex(-Double(leaf.offset))
+                        .transition(insertion(leaf))
+                }
             }
         }
         .frame(width: width, height: size.height)
@@ -595,6 +609,7 @@ struct PageView: UIViewRepresentable {
         }
         weak var view: UITextView?
         var lastText: NSAttributedString?
+        private weak var tappedText: NSAttributedString?
         var parent: PageView
         var sections: [Section] = []
         var painted: [(NSRange, Mark)] = []
@@ -629,6 +644,11 @@ struct PageView: UIViewRepresentable {
                 let keep = parent.scroll && !jump ? visiblePoint() : nil
                 if changed {
                     if links.capture.selectionOwner === self { links.capture.selectionOwner = nil }
+                    if !parent.scroll && lastText != nil {
+                        if tv.selectedRange.length > 0 { tv.selectedRange = NSRange(location: 0, length: 0) }
+                        if tv.isFirstResponder { tv.resignFirstResponder() }
+                        lastTap = 0
+                    }
                     expanded = false; selectionActive = false; stopEdge()
                 }
                 lastText = parent.text
@@ -755,6 +775,7 @@ struct PageView: UIViewRepresentable {
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             // UIKit may collapse the selection before delivering the reader tap.
             if recognizer is UITapGestureRecognizer {
+                tappedText = lastText
                 startedWithSelection = selectionActive || (view?.selectedRange.length ?? 0) > 0
             }
             return true
@@ -779,7 +800,7 @@ struct PageView: UIViewRepresentable {
             else if parent.scroll { render(tv) }
         }
         @objc func tap(_ gesture: UITapGestureRecognizer) {
-            guard let tv = view else { return }
+            guard let tv = view, parent.scroll || tappedText === lastText else { return }
             handleTap(at: gesture.location(in: tv))
         }
         func handleTap(at point: CGPoint) {

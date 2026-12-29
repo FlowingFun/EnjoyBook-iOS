@@ -393,7 +393,12 @@ extension ReaderView {
             }
         }
         if ink {
-            precondition(paper.eink && paper.stroke < -1 && UIImage(named: "InkGrain") != nil)
+            precondition(paper.eink && UIImage(named: "InkGrain") != nil)
+            if paper.face == .system {
+                precondition(paper.stroke == 0 && paper.systemWeight == (paper.bold ? .bold : .medium))
+            } else {
+                precondition(paper.stroke < 0)
+            }
             if mode == "readInkNext" {
                 TurnSamples.shared.reset()
                 turn(1)
