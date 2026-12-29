@@ -294,6 +294,7 @@ struct ReaderView: View {
         var chapter: Int?
         var anchor = 0.0
         var pageTurn = false
+        var withdrawn = false
         var passage: Passage?
         var offset: Int?
         var match: String?
@@ -341,7 +342,11 @@ struct ReaderView: View {
                                    next: page + 1 == pages.ranges.count ? buffer.cached(ch + 1, metrics)?.pages : nil,
                                    enteringBackwards: enteringBackwards, focus: focus, paper: paper,
                                    texture: texture, margin: margin,
-                                   links: links, turn: turn)
+                                   links: links, turn: { [source = pages, origin = page] delta in
+                            // A delayed recognizer must never act on the replacement page.
+                            guard source === pages, origin == page else { return }
+                            turn(delta)
+                        })
                     }
                 }
             }
@@ -525,7 +530,10 @@ struct ReaderView: View {
             if value != .active && scroll { capture.save() }
         }
         .alert("已达到 2000 条记录上限，请先清理笔记或书签", isPresented: $limitAlert) { Button("知道了") {} }
-        .task(id: request) { await load(request) }
+        .task(id: request) { [request] in
+            guard !Task.isCancelled, !request.withdrawn else { return }
+            await load(request)
+        }
         .task(id: phase) { await countTime() }
         .onDisappear {
             if scroll { capture.save() }
@@ -1066,11 +1074,15 @@ struct ReaderView: View {
         warming?.cancel()
         buffer.keep(around: ch)
         let center = ch, settings = metrics
+        let direction = enteringBackwards ? -1 : 1
+        let missing = [center + direction, center - direction].filter {
+            toc.indices.contains($0) && buffer.cached($0, settings) == nil
+        }
+        guard !missing.isEmpty else { warming = nil; return }
         warming = Task {
             // Allow the current page to reach the display first.
             do { try await Task.sleep(for: .milliseconds(90)) } catch { return }
-            let direction = enteringBackwards ? -1 : 1
-            for index in [center + direction, center - direction] where toc.indices.contains(index) {
+            for index in missing {
                 guard !Task.isCancelled, center == ch, settings == metrics else { return }
                 // A failed speculative fetch must not replace the visible chapter or
                 // trigger an account change. A real page turn will retry it.
@@ -1097,7 +1109,18 @@ struct ReaderView: View {
 
     private func turn(_ delta: Int) {
         if delta == 0 { toggleControls(); return }
-        guard !loading else { return }
+        if loading {
+            // A boundary turn has not moved the visible page yet. More input in
+            // the same direction is coalesced. The opposite input undoes just
+            // this turn, including before SwiftUI starts its request task.
+            if request.pageTurn, request.chapter == ch - delta, hasPage {
+                request.withdrawn = true
+                loading = false
+                slow = false
+                prefetch()
+            }
+            return
+        }
         failure = nil
         showingExcerpt = false
         focusRange = nil
@@ -1119,6 +1142,8 @@ struct ReaderView: View {
                 save()
                 prefetch()
             } else {
+                // Reserve the turn now, not in the next SwiftUI update.
+                loading = true
                 request = Destination(chapter: index, anchor: anchor, pageTurn: true)
             }
         }
@@ -1348,7 +1373,8 @@ private struct RenderedChapter: Sendable {
         do {
             let result = try await task.value
             guard slots[index] === slot, generation == slot.generation else { throw CancellationError() }
-            ready[index] = result
+            // A speculative fetch and the reader can await the same slot.
+            if ready[index] == nil { ready[index] = result }
             return result
         } catch {
             if slots[index] === slot && generation == slot.generation { slots[index] = nil }

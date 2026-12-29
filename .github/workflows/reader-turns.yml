@@ -24,6 +24,9 @@ jobs:
         run: |
           XCODE_APP=$(ls -d /Applications/Xcode*.app | sort -V | tail -n 1)
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            BASE=$(git merge-base HEAD origin/main)
+          fi
           bash scripts/reader-turns.sh "$BASE"
       - uses: actions/upload-artifact@v6
         if: always()

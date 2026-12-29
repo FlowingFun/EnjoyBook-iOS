@@ -68,3 +68,11 @@ for k in ["rapid","normal","cold"]:
     print(k,len(v),"frames",sum(t>25 for t in v),"over25",sum(t>50 for t in v),"over50 p99",round(v[int(.99*len(v))],2),"max",round(max(v),2))
 PY
 done
+python3 - "$results" "$rounds" <<'PY'
+import json, pathlib, sys
+for name in sys.argv[2].split():
+    r=json.loads((pathlib.Path(sys.argv[1])/(name+".json")).read_text())
+    if name.startswith("candidate"):
+        assert r["warm"][:2] == [72,24] and not any(r["warm"][2:]), (name,r["warm"])
+        assert not any(r["boundary"]), (name,r["boundary"])
+PY

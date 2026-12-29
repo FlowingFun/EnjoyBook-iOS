@@ -322,7 +322,9 @@ struct PageSpread: View {
         let content = PageView(viewport: pages.size, text: layout.slice(index), scroll: false, ratio: 0,
                                selectionChanged: { active in
             if offset == 0 { selecting = active }
-        }, links: links.forPage(layout, offset: offset), base: layout.ranges[index].location, turn: { value in turn(focus ? value : 0) })
+        }, links: links.forPage(layout, offset: offset), base: layout.ranges[index].location, turn: { value in
+            if offset == 0 { turn(focus ? value : 0) }
+        })
         return Leaf(id: .init(layout: ObjectIdentifier(layout), index: index), offset: offset, content: content)
     }
 
@@ -406,7 +408,12 @@ private struct PageMotion: View {
     let margin: CGFloat
     let turn: (Int) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var translation: CGFloat = 0
+    private struct Stroke {
+        var origin: Leaf.ID?
+        var translation: CGFloat = 0
+    }
+    @GestureState private var stroke = Stroke()
+    private var translation: CGFloat { stroke.origin == current ? stroke.translation : 0 }
 
     private var width: CGFloat { size.width + 2 * margin }
     private var displacement: CGFloat {
@@ -469,13 +476,17 @@ private struct PageMotion: View {
             }
         }
         .simultaneousGesture(DragGesture(minimumDistance: 12)
-            .updating($translation) { value, state, _ in
-                if !paper.eink && !reduceMotion && !selecting && abs(value.translation.width) > abs(value.translation.height) {
-                    state = value.translation.width
+            .updating($stroke) { value, state, _ in
+                if state.origin == nil { state.origin = current }
+                if !paper.eink && !reduceMotion && !selecting && state.origin == current {
+                    state.translation = abs(value.translation.width) > abs(value.translation.height) ? value.translation.width : 0
                 }
             }
             .onEnded { value in
-                guard !selecting, abs(value.translation.width) > abs(value.translation.height) else { return }
+                // If a pending chapter arrived under the finger, this gesture
+                // belongs to the outgoing page. Never advance the new one too.
+                guard stroke.origin == nil || stroke.origin == current,
+                      !selecting, abs(value.translation.width) > abs(value.translation.height) else { return }
                 let distance = value.translation.width
                 let projected = value.predictedEndTranslation.width
                 guard distance * projected > 0, abs(distance) > width * 0.22 || abs(projected) > width * 0.35 else { return }
