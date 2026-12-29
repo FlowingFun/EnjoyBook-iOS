@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   turns:
-    runs-on: ${{ startsWith(github.ref_name, 'reader/compare-') && 'macos-26-intel' || 'macos-15' }}
+    runs-on: macos-26-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
