@@ -14,6 +14,11 @@ extension ReaderView {
         while size.width < 60 || size.height < 60 {
             do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
         }
+        if ProcessInfo.processInfo.environment["INK_TURNS"] == "1" {
+            theme = 4
+            try? await Task.sleep(for: .milliseconds(100))
+            precondition(paper.eink)
+        }
         toc = (0..<2).map { ChapterInfo(heading: "清晨", label: "清晨", offset: $0 * 2000, n: 2000, toc: nil, bodyStart: nil) }
         let first = try! await prepare(0, metrics)
         let last = first.pages.ranges.count - 1
@@ -58,29 +63,35 @@ extension ReaderView {
         // page, and reversing the pending turn should leave the original page.
         var coldErrors = 0, reverseErrors = 0, lateErrors = 0
         await probe.begin()
-        for delay in [-1, 0, 80, 330] {
-            warming?.cancel()
-            display(first, at: 0, anchor: 1, pageTurn: false)
-            save()
-            buffer.keep(around: 0, radius: 0)
-            try? await Task.sleep(for: .milliseconds(280))
-            turn(1)
-            if delay < 0 {
-                for _ in 0..<4 {
-                    try? await Task.sleep(for: .milliseconds(70))
-                    if pages !== first.pages || ch != 0 || page != last || !hasPage { empty += 1 }
-                    turn(1)
+        for direction in [1, -1] {
+            let origin = direction == 1 ? 0 : 1
+            let start = direction == 1 ? last : 0
+            let finish = direction == 1 ? 0 : last
+            let retained = try! await prepare(origin, metrics)
+            for delay in [-1, 0, 80, 330] {
+                warming?.cancel()
+                display(retained, at: origin, anchor: direction == 1 ? 1 : 0, pageTurn: false)
+                save()
+                buffer.keep(around: origin, radius: 0)
+                try? await Task.sleep(for: .milliseconds(280))
+                turn(direction)
+                if delay < 0 {
+                    for _ in 0..<4 {
+                        try? await Task.sleep(for: .milliseconds(70))
+                        if pages !== retained.pages || ch != origin || page != start || !hasPage { empty += 1 }
+                        turn(direction)
+                    }
+                } else {
+                    if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
+                    turn(-direction)
+                    if loading || ch != origin || page != start { reverseErrors += 1 }
                 }
-            } else {
-                if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
-                turn(-1)
-                if loading || ch != 0 || page != last { reverseErrors += 1 }
-            }
-            try? await Task.sleep(for: .milliseconds(800))
-            if delay < 0 {
-                if ch != 1 || page != 0 || loading { coldErrors += 1 }
-            } else if ch != 0 || page != last || loading || store.state.pos[book.i]?.ch != 0 {
-                lateErrors += 1
+                try? await Task.sleep(for: .milliseconds(800))
+                if delay < 0 {
+                    if ch != origin + direction || page != finish || loading { coldErrors += 1 }
+                } else if ch != origin || page != start || loading || store.state.pos[book.i]?.ch != origin {
+                    lateErrors += 1
+                }
             }
         }
         probe.end("cold")

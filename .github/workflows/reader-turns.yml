@@ -1,7 +1,7 @@
 name: Reader turn stress
 on:
   push:
-    branches: ['perf/reader-turns-*', 'reader/gestures-*']
+    branches: ['perf/reader-turns-*', 'reader/gestures-*', 'reader/ink-*']
   workflow_dispatch:
     inputs:
       base:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   turns:
-    runs-on: ${{ startsWith(github.ref_name, 'reader/gestures-') && 'macos-26-intel' || 'macos-15' }}
+    runs-on: ${{ startsWith(github.ref_name, 'reader/') && 'macos-26-intel' || 'macos-15' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -26,6 +26,8 @@ jobs:
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           if [[ "$GITHUB_REF_NAME" == reader/gestures-* ]]; then
             export GESTURES=1
+          elif [[ "$GITHUB_REF_NAME" == reader/ink-* ]]; then
+            export SIMCTL_CHILD_INK_TURNS=1
           elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
             BASE=$(git merge-base HEAD origin/main)
           fi
