@@ -1,8 +1,12 @@
 import XCTest
 
 final class TurnGestures: XCTestCase {
-    @MainActor func testSwipeTapAndReverse() {
+    @MainActor func testSwipeTapAndReverse() { exercise(ink: false) }
+    @MainActor func testInkSwipeTapAndReverse() { exercise(ink: true) }
+
+    @MainActor private func exercise(ink: Bool) {
         let app = XCUIApplication()
+        app.launchEnvironment["INK_TURNS"] = ink ? "1" : "0"
         app.launchEnvironment["TURN_GESTURES"] = "1"
         app.launch()
         func point(_ x: CGFloat, _ y: CGFloat = 0.48) -> XCUICoordinate {
