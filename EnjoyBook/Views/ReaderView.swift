@@ -531,7 +531,12 @@ struct ReaderView: View {
         }
         .alert("已达到 2000 条记录上限，请先清理笔记或书签", isPresented: $limitAlert) { Button("知道了") {} }
         .task(id: request) { [request] in
-            guard !Task.isCancelled, !request.withdrawn else { return }
+            guard !Task.isCancelled else { return }
+            if request.withdrawn {
+                // A rotation during the pending turn may have skipped reflow.
+                if buffer.cached(ch, metrics) == nil { await reflow() }
+                return
+            }
             await load(request)
         }
         .task(id: phase) { await countTime() }

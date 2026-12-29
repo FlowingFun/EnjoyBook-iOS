@@ -507,3 +507,17 @@ struct ReadingTrail: Sendable {
     mutating func remember(_ point: Point) { if origin == nil { origin = point } }
     mutating func clear() { origin = nil }
 }
+
+// A predicted endpoint alone can look like a fling even after a small tug
+// has stopped. Require real travel before momentum can commit a page.
+enum PageTurnGesture {
+    static func direction(width: CGFloat, translation: CGSize, predictedX: CGFloat) -> Int? {
+        let x = translation.width
+        let distance = abs(x)
+        guard width > 0, distance > abs(translation.height), x * predictedX > 0 else { return nil }
+        let minimumFlick = min(48, max(30, width * 0.10))
+        let flick = distance >= minimumFlick && abs(predictedX) > width * 0.35
+        guard distance > width * 0.22 || flick else { return nil }
+        return x < 0 ? 1 : -1
+    }
+}

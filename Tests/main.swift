@@ -142,3 +142,20 @@ precondition(history.origin?.offset == 29)
 history.clear()
 precondition(history.origin == nil)
 print("Passage anchors, repeated text, migration, UTF16 and jump return verified")
+
+for width: CGFloat in [320, 375, 402, 430, 830] {
+    for sign: CGFloat in [-1, 1] {
+        func swipe(_ travel: CGFloat, _ predicted: CGFloat, vertical: CGFloat = 0) -> Int? {
+            PageTurnGesture.direction(width: width, translation: CGSize(width: sign * travel, height: vertical),
+                                      predictedX: sign * predicted)
+        }
+        let expected = sign < 0 ? 1 : -1
+        precondition(swipe(min(36, width * 0.08), width) == nil)
+        precondition(swipe(width * 0.12, width * 0.55) == expected)
+        precondition(swipe(width * 0.12, width * 0.12) == nil)
+        precondition(swipe(width * 0.3, width * 0.3) == expected)
+        precondition(swipe(width * 0.3, -width) == nil)
+        precondition(swipe(width * 0.30, width, vertical: width * 0.31) == nil)
+    }
+}
+print("Page gesture travel, direction, cancellation and flick checks passed")

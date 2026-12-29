@@ -485,12 +485,10 @@ private struct PageMotion: View {
             .onEnded { value in
                 // If a pending chapter arrived under the finger, this gesture
                 // belongs to the outgoing page. Never advance the new one too.
-                guard stroke.origin == nil || stroke.origin == current,
-                      !selecting, abs(value.translation.width) > abs(value.translation.height) else { return }
-                let distance = value.translation.width
-                let projected = value.predictedEndTranslation.width
-                guard distance * projected > 0, abs(distance) > width * 0.22 || abs(projected) > width * 0.35 else { return }
-                turn(distance < 0 ? 1 : -1)
+                guard !selecting, stroke.origin == nil || stroke.origin == current,
+                      let delta = PageTurnGesture.direction(width: width, translation: value.translation,
+                                                            predictedX: value.predictedEndTranslation.width) else { return }
+                turn(delta)
             })
         .animation(paper.eink || reduceMotion ? nil : .easeOut(duration: 0.22), value: current)
         .animation(paper.eink || reduceMotion || translation != 0 ? nil : .easeOut(duration: 0.16), value: translation == 0)
