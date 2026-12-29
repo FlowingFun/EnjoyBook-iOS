@@ -2,6 +2,8 @@ import SwiftUI
 
 struct MainTabView: View {
     @Environment(AccountStore.self) private var store
+    @State private var warmUntil = ContinuousClock.now.advanced(by: .milliseconds(850))
+
     var body: some View {
         @Bindable var model = store
         // Each tab owns a stable stack. Selection must not tear down its scroll view.
@@ -11,7 +13,7 @@ struct MainTabView: View {
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(.regularMaterial, in: Capsule())
             }
-            TabRoots()
+            TabRoots(warmUntil: warmUntil)
                 .id(store.navigationSession)
             // Reserve the actual dock height even when a pushed destination resets safe-area insets.
             BookDock().fixedSize(horizontal: false, vertical: true)
@@ -46,6 +48,7 @@ struct MainTabView: View {
 // visibility, without detaching its scroll view or restarting image tasks.
 private struct TabRoots: View {
     @Environment(AccountStore.self) private var store
+    let warmUntil: ContinuousClock.Instant
     @State private var visited: Set<Int> = []
 
     var body: some View {
@@ -61,6 +64,16 @@ private struct TabRoots: View {
             guard !store.catalog.books.isEmpty, current == 0 else { return }
             do { try await Task.sleep(for: .milliseconds(260)) } catch { return }
             if store.tab == 0 && !visited.contains(1) { visited.insert(1) }
+
+            // Use only the existing one-second splash budget. Stagger the
+            // account tabs, never extend launch or warm them on reconnect.
+            guard store.account != nil, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+            for index in [2, 3] {
+                do { try await Task.sleep(for: .milliseconds(145)) } catch { return }
+                guard ContinuousClock.now < warmUntil, store.tab == 0, !store.login,
+                      store.account != nil, store.reading == nil else { return }
+                if !visited.contains(index) { visited.insert(index) }
+            }
         }
         .onChange(of: current, initial: true) { _, new in
             if !visited.contains(new) { visited.insert(new) }
@@ -71,10 +84,10 @@ private struct TabRoots: View {
                                                 @ViewBuilder content: () -> Content) -> some View {
         if current == index || visited.contains(index) {
             TabStack(index: index, root: content()).equatable()
-            .opacity(current == index ? 1 : 0)
-            .allowsHitTesting(current == index)
-            .accessibilityHidden(current != index)
-            .transition(.identity)
+                .opacity(current == index ? 1 : 0)
+                .allowsHitTesting(current == index)
+                .accessibilityHidden(current != index)
+                .transition(.identity)
         }
     }
 }

@@ -361,12 +361,16 @@ struct PageSpread: View {
     }
 }
 
-// Only this layer observes continuous finger motion. Text, selection handlers
-// and page identities are constructed by PageSpread outside the gesture loop.
 private struct LeafContent: View {
     let leaf: PageSpread.Leaf
     let revealed: Bool
-    @State private var prepared = false
+    @State private var prepared: Bool
+
+    init(leaf: PageSpread.Leaf, revealed: Bool) {
+        self.leaf = leaf
+        self.revealed = revealed
+        _prepared = State(initialValue: revealed)
+    }
 
     var body: some View {
         // A new far neighbor starts fully occluded. Keep TextKit creation
@@ -384,6 +388,8 @@ private struct LeafContent: View {
     }
 }
 
+// Only this layer observes continuous finger motion. Text, selection handlers
+// and page identities are constructed by PageSpread outside the gesture loop.
 private struct PageMotion: View {
     typealias Leaf = PageSpread.Leaf
     let neighbors: [Leaf]

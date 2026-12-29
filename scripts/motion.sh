@@ -73,7 +73,7 @@ SWIFT
     cd "$src"
 done
 # Alternate run order to reduce first-launch bias.
-for round in base1 candidate1 candidate2 base2; do
+for round in base1 candidate1 candidate2 base2 base3 candidate3; do
     version=${round%?}
     xcrun simctl uninstall "$udid" app.enjoybook.motion 2>/dev/null || true
     xcrun simctl install "$udid" "$out/$version/DerivedData/Build/Products/Release-iphonesimulator/EnjoyBook.app"
@@ -89,11 +89,13 @@ done
 python3 - "$out" <<'PY'
 import json, pathlib, sys, math
 for variant in ['base','candidate']:
-    rows=[json.loads(f.read_text()) for f in pathlib.Path(sys.argv[1]).glob(variant+'*.json')]
+    rows=[json.loads(f.read_text()) for f in sorted(pathlib.Path(sys.argv[1]).glob(variant+'*.json'))]
     print('motion', variant, 'scrollDrift', [r['scrollDrift'] for r in rows])
+    assert all(r['scrollDrift'][0] < 1 for r in rows), 'Library lost scroll position'
     print('motion',variant,'crossings',[r['crossings'] for r in rows])
-    for key in ['firstTabs','tabs','grid','pages']:
+    for key in ['startup','firstTabs','tabs','grid','pages']:
         times=sorted(x for row in rows for x in row[key])
+        print('rounds',variant,key,[(len(r[key]),sum(x>25 for x in r[key]),round(max(r[key]),2)) for r in rows])
         missed=sum(max(0, round(t*60/1000)-1) for t in times)
         print('motion',variant,key,'estimatedMisses',missed,'missPct',round(100*missed/(len(times)+missed),2),
               'p99',round(times[math.ceil(len(times)*.99)-1],2),'samples',len(times),'p95',round(times[math.ceil(len(times)*.95)-1],2),

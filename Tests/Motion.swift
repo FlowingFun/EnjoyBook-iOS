@@ -93,9 +93,14 @@ enum CoverFixture {
     private func exercise() async {
         let probe = FrameProbe.shared
         await probe.begin()
-        for tab in [0, 1, 2, 3, 0] {
+        // Capture cold construction separately from the first interactive switch.
+        try? await Task.sleep(for: .milliseconds(1100))
+        probe.end("startup")
+        await probe.begin()
+        for tab in [1, 2, 3, 0] {
             store.select(tab)
             try? await Task.sleep(for: .milliseconds(620))
+            precondition(store.tab == tab)
         }
         probe.end("firstTabs")
         await probe.begin()
