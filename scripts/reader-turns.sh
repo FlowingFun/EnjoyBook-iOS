@@ -29,6 +29,10 @@ for version in base candidate; do
     grep -q 'await stressTurns()' EnjoyBook/Views/ReaderView.swift
     grep -q 'try await Self.turnFixture(index)' EnjoyBook/Views/ReaderView.swift
     cat "$src/Tests/ReaderTurns.swift" >> EnjoyBook/Views/ReaderView.swift
+    if [[ "${GESTURES:-}" == 1 ]]; then
+        bash "$src/scripts/turn-gestures.sh" "$src" "$udid"
+        exit
+    fi
     xcodebuild -quiet -project EnjoyBook.xcodeproj -scheme EnjoyBook -configuration Release -destination "platform=iOS Simulator,id=$udid" -derivedDataPath DerivedData PRODUCT_BUNDLE_IDENTIFIER=app.enjoybook.turns build
     cd "$src"
 done

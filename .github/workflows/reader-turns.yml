@@ -1,7 +1,7 @@
 name: Reader turn stress
 on:
   push:
-    branches: ['perf/reader-turns-*']
+    branches: ['perf/reader-turns-*', 'reader/gestures-*']
   workflow_dispatch:
     inputs:
       base:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   turns:
-    runs-on: macos-15
+    runs-on: ${{ startsWith(github.ref_name, 'reader/gestures-') && 'macos-26-intel' || 'macos-15' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -24,7 +24,9 @@ jobs:
         run: |
           XCODE_APP=$(ls -d /Applications/Xcode*.app | sort -V | tail -n 1)
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+          if [[ "$GITHUB_REF_NAME" == reader/gestures-* ]]; then
+            export GESTURES=1
+          elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
             BASE=$(git merge-base HEAD origin/main)
           fi
           bash scripts/reader-turns.sh "$BASE"
