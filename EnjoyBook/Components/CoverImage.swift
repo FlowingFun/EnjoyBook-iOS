@@ -37,7 +37,7 @@ struct BookGrid: View {
     var selection: Binding<Set<String>>?
     private var columns: [GridItem] {
         if width == .regular { return [GridItem(.adaptive(minimum: 108, maximum: 150), spacing: 16, alignment: .top)] }
-        return Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: compact ? 4 : 3)
+        return Array(repeating: GridItem(.flexible(), spacing: compact ? 10 : 14, alignment: .top), count: compact ? 4 : 3)
     }
     var body: some View {
         LazyVGrid(columns: columns, spacing: 21) {
@@ -104,7 +104,7 @@ private struct BookTile: View, Equatable {
             Text(book.t).font(.system(size: 14, weight: .semibold))
                 .lineLimit(2).fixedSize(horizontal: false, vertical: true).foregroundStyle(Glacier.ink)
             HStack(spacing: 3) {
-                Text(book.a ?? book.sub ?? "佚名").lineLimit(1).minimumScaleFactor(0.88)
+                Text(book.a ?? book.sub ?? "佚名").lineLimit(1).minimumScaleFactor(0.88).truncationMode(.tail)
                 if let pct, pct > 0 {
                     Spacer(minLength: 0)
                     Text(pct >= 100 ? "读完" : "\(pct)%")
@@ -112,7 +112,7 @@ private struct BookTile: View, Equatable {
                         .fixedSize().foregroundStyle(Glacier.action)
                         .accessibilityLabel("已读百分之\(pct)")
                 }
-            }.font(.caption).foregroundStyle(Glacier.muted)
+            }.font(.caption).foregroundStyle(Glacier.muted).frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -181,7 +181,7 @@ struct BookDetail: View {
             HStack(spacing: 7) { Glyph(onShelf ? "check" : "book-plus", 18); Text(onShelf ? "已在书架" : "加入书架") }
                 .font(.system(size: 15, weight: .medium)).fixedSize()
                 .padding(.horizontal, 16).frame(height: 46).icePill(false).contentShape(Capsule())
-        }.accessibilityHint(onShelf ? "从书架移除" : "加入我的书架")
+        }.accessibilityAddTraits(onShelf ? .isSelected : []).accessibilityHint(onShelf ? "从书架移除" : "加入我的书架")
             .sensoryFeedback(.selection, trigger: onShelf)
     }
 }

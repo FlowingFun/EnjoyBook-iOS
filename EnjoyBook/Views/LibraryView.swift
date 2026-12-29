@@ -32,10 +32,12 @@ struct LibraryView: View {
             HStack(spacing: 0) {
                 CatalogMenu(selection: $model.libraryCategory, options: Self.categories, title: "全部图书", total: books.count)
                 Spacer(minLength: 4)
-                NavigationLink("榜单") { CollectionList(kind: "chart") }
-                    .frame(minWidth: 44, minHeight: 44)
-                NavigationLink("作者") { AuthorsView() }
-                    .frame(minWidth: 44, minHeight: 44)
+                NavigationLink { CollectionList(kind: "chart") } label: {
+                    Text("榜单").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                NavigationLink { AuthorsView() } label: {
+                    Text("作者").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
                 options
             }
             .font(.system(size: 14, weight: .medium)).foregroundStyle(Glacier.detail)
@@ -107,7 +109,7 @@ struct LibraryView: View {
             }.foregroundStyle(Glacier.action)
                 .padding(.horizontal, 12).frame(height: 30)
                 .background(Color(rgb: 0xDDEEFF), in: Capsule())
-                .padding(.vertical, 5).contentShape(Rectangle())
+                .padding(.vertical, 7).contentShape(Rectangle())
         }.buttonStyle(.glacier).accessibilityLabel("移除" + text)
     }
 
@@ -299,7 +301,7 @@ struct NotesView: View {
                                         Text(quote).foregroundStyle(Glacier.detail).lineLimit(5)
                                     }
                                     if let text = mark.text, !text.isEmpty { Text(text).foregroundStyle(Glacier.ink) }
-                                }.padding(.vertical, 6)
+                                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6).contentShape(Rectangle())
                             }.buttonStyle(.glacier).disabled(book == nil)
                             .swipeActions(allowsFullSwipe: false) {
                                 Button("删除", role: .destructive) {
@@ -309,7 +311,17 @@ struct NotesView: View {
                         }
                     }
                     .overlay {
-                        if visible.isEmpty { ContentUnavailableView.search(text: query) }
+                        if visible.isEmpty {
+                            ContentUnavailableView {
+                                Label("没有匹配的笔记", image: "eb-search")
+                            } description: {
+                                Text("试试书名、摘录或笔记里的关键词。")
+                            } actions: {
+                                Button { query = "" } label: {
+                                    Text("清空搜索").padding(.horizontal, 18).frame(height: 44).icePill(true)
+                                }.buttonStyle(.glacierSurface)
+                            }
+                        }
                     }
                     .scrollDismissesKeyboard(.immediately)
                     .scrollContentBackground(.hidden)

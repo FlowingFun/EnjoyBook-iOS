@@ -237,11 +237,13 @@ struct ReaderView: View {
             HStack {
                 Glyph("search", 17)
                 TextField("搜本书正文", text: Binding(get: { searchTerm }, set: { value in setSearch(value) }))
-                    .focused($searchingText).submitLabel(.search).onSubmit { searchingText = false; findText() }
+                    .focused($searchingText).autocorrectionDisabled().submitLabel(.search).onSubmit { searchingText = false; findText() }
                 if !searchTerm.isEmpty {
-                    Button { setSearch("") } label: { Glyph("x", 16).frame(width: 36, height: 44) }.accessibilityLabel("清空搜索")
+                    Button { setSearch(""); searchingText = true } label: { Glyph("x", 16).frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("清空搜索")
                 }
-                Button("搜索") { searchingText = false; findText() }.disabled(searching)
+                Button { searchingText = false; findText() } label: {
+                    Text("搜索").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }.disabled(searching || searchTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }.padding(.horizontal, 14).frame(height: 46).background(paper.accent.opacity(0.08), in: Capsule())
                 .padding(.horizontal, 18)
             if searching { ProgressView().padding(6) }
@@ -372,7 +374,7 @@ struct ReaderView: View {
             Spacer()
             Button("\(progress)%") { toggleControls() }
         }
-        .frame(height: 36).opacity(focus && hasPage ? 1 : 0).disabled(!focus || loading || failure != nil)
+        .frame(height: 36).opacity(focus && hasPage ? 1 : 0).accessibilityHidden(!focus || !hasPage).disabled(!focus || loading || failure != nil)
     }
 
     private func readerPanel(_ panel: Panel) -> some View {
@@ -432,7 +434,7 @@ struct ReaderView: View {
                 Text(page == 0 && !book.isAlbum && !scroll ? book.t : heading).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading).frame(height: 42)
             }
-            .opacity(focus ? 1 : 0).disabled(!focus)
+            .opacity(focus ? 1 : 0).disabled(!focus).accessibilityHidden(!focus)
             viewport
             pageFooter
         }
@@ -445,7 +447,9 @@ struct ReaderView: View {
         .frame(maxWidth: .infinity)
         .overlay(alignment: .top) {
             if !focus || !hasPage {
-                header.padding(.top, 14).transition(.move(edge: .top).combined(with: .opacity))
+                GeometryReader { proxy in
+                    header(compact: proxy.size.width < 390)
+                }.frame(height: 50).padding(.top, 14).transition(.move(edge: .top).combined(with: .opacity))
             }
         }
         .overlay(alignment: .bottom) {
@@ -581,10 +585,10 @@ struct ReaderView: View {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { focus.toggle() }
     }
 
-    private var header: some View {
+    private func header(compact: Bool) -> some View {
         HStack(spacing: 0) {
             Button { exitReader() } label: { Glyph("chevron-left", 24).frame(width: 46, height: 44) }.accessibilityLabel("返回")
-            Text(heading).font(.system(size: 14, weight: .medium)).lineLimit(1)
+            Text(heading).font(.system(size: 14, weight: .medium)).lineLimit(1).truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading).clipped()
             Button { store.toggle(book) } label: {
                 Glyph(store.state.shelf.contains(book.i) ? "library" : "book-plus", 23)
@@ -596,8 +600,11 @@ struct ReaderView: View {
                     .background(paper.accent.opacity(pin == nil ? 0 : 0.15), in: Circle())
             }.disabled(loading || failure != nil).accessibilityLabel(pin == nil ? "添加书签" : "取消书签")
                 .sensoryFeedback(.selection, trigger: pinFeedback)
-            ShareLink(item: book.t) { Glyph("share-2", 23).frame(width: 46, height: 44) }.accessibilityLabel("分享书名")
+            if !compact {
+                ShareLink(item: book.t) { Glyph("share-2", 23).frame(width: 46, height: 44) }.accessibilityLabel("分享书名")
+            }
             Menu {
+                if compact { ShareLink(item: book.t) { Label("分享书名", image: "eb-share-2") } }
                 Button { sheet = .note } label: { Label("写笔记", image: "eb-square-pen") }.disabled(loading || failure != nil)
                 if !book.isAlbum {
                     Button { sheet = .search } label: { Label("书内搜索", systemImage: "magnifyingglass") }
@@ -732,7 +739,7 @@ struct ReaderView: View {
                             .focused($searchingText).onSubmit { searchingText = false }
                             .submitLabel(.search).autocorrectionDisabled()
                         if !tocQuery.isEmpty {
-                            Button { tocQuery = "" } label: { Glyph("x", 16).frame(width: 40, height: 44) }
+                            Button { tocQuery = ""; searchingText = true } label: { Glyph("x", 16).frame(width: 44, height: 44).contentShape(Rectangle()) }
                                 .accessibilityLabel("清空")
                         }
                     }

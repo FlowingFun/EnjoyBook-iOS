@@ -10,36 +10,45 @@ struct HomeView: View {
     var body: some View {
         VStack(spacing: 0) {
             SearchHeader().padding(.horizontal, 18)
-            ScrollView {
-                if store.query.isEmpty {
-                    LazyVStack(alignment: .leading, spacing: 17) {
-                        if let book = store.mostRecent ?? store.catalog.books.first {
-                            Recommendation(book: book)
-                        }
-                        HStack(spacing: 8) {
-                            NavigationLink { CategoryList() } label: { shortcut("分类") }
-                            NavigationLink { CollectionList(kind: "chart") } label: { shortcut("榜单") }
-                            NavigationLink { CollectionList(kind: "topic") } label: { shortcut("书单") }
-                            NavigationLink { AuthorsView() } label: { shortcut("作者") }
-                        }.buttonStyle(.glacierSurface)
-                        if !topics.isEmpty {
-                            NavigationLink { CollectionList(kind: "topic") } label: { heading("精选书单", "全部 \(topics.count) 辑") }
-                            TopicShelf(topics: topics)
-                        }
-                        NavigationLink { CollectionList(kind: "chart") } label: { heading("榜单精选", "全部榜单") }
-                        BookGrid(books: featured, compact: true)
-                        ForEach(["中国文学","外国文学","人文社科"], id: \.self) { item in
-                            let books = store.catalog.byCategory[item] ?? []
-                            NavigationLink {
-                                CategoryBooks(category: item)
-                            } label: { heading(item, "查看全部") }
-                            BookGrid(books: Array(books.prefix(4)), compact: true)
-                        }
-                        Text("最近上架").font(.system(size: 19, weight: .bold))
-                        BookGrid(books: Array(store.catalog.latest.prefix(12)))
-                    }.buttonStyle(.glacier).padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 20)
-                } else { SearchResults().padding(.horizontal, 18) }
-            }.scrollDismissesKeyboard(.immediately).refreshable { await store.connect() }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    if store.query.isEmpty {
+                        LazyVStack(alignment: .leading, spacing: 17) {
+                            if let book = store.mostRecent ?? store.catalog.books.first {
+                                Recommendation(book: book)
+                            }
+                            HStack(spacing: 8) {
+                                NavigationLink { CategoryList() } label: { shortcut("分类") }
+                                NavigationLink { CollectionList(kind: "chart") } label: { shortcut("榜单") }
+                                NavigationLink { CollectionList(kind: "topic") } label: { shortcut("书单") }
+                                NavigationLink { AuthorsView() } label: { shortcut("作者") }
+                            }.buttonStyle(.glacierSurface)
+                            if !topics.isEmpty {
+                                NavigationLink { CollectionList(kind: "topic") } label: { heading("精选书单", "全部 \(topics.count) 辑") }
+                                TopicShelf(topics: topics)
+                            }
+                            NavigationLink { CollectionList(kind: "chart") } label: { heading("榜单精选", "全部榜单") }
+                            BookGrid(books: featured, compact: true)
+                            ForEach(["中国文学","外国文学","人文社科"], id: \.self) { item in
+                                let books = store.catalog.byCategory[item] ?? []
+                                NavigationLink {
+                                    CategoryBooks(category: item)
+                                } label: { heading(item, "查看全部") }
+                                BookGrid(books: Array(books.prefix(4)), compact: true)
+                            }
+                            Text("最近上架").font(.system(size: 19, weight: .bold))
+                            BookGrid(books: Array(store.catalog.latest.prefix(12)))
+                        }.buttonStyle(.glacier).padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 20)
+                    } else {
+                        SearchResults().padding(.horizontal, 18).id("results")
+                    }
+                }
+                .scrollDismissesKeyboard(.immediately)
+                .refreshable { await store.connect() }
+                .onChange(of: store.query) {
+                    if !store.query.isEmpty { proxy.scrollTo("results", anchor: .top) }
+                }
+            }
         }
     }
 
@@ -54,7 +63,7 @@ struct HomeView: View {
             Spacer()
             Text(link).font(.system(size: 13))
             Glyph("chevron-right", 12)
-        }.foregroundStyle(Glacier.muted).frame(minHeight: 38).contentShape(Rectangle())
+        }.foregroundStyle(Glacier.muted).frame(minHeight: 44).contentShape(Rectangle())
     }
 }
 
@@ -70,7 +79,13 @@ private struct Recommendation: View {
                     Text((mark == nil ? "今日推荐" : "继续阅读") + "　·　本周 \(minutes) 分钟")
                         .font(.caption).foregroundStyle(Color(rgb: 0x4C5C59))
                     Text(book.t).font(.system(size: 21, weight: .bold)).lineLimit(2).foregroundStyle(Color(rgb: 0x273C3E))
-                    Text((book.a ?? "") + (mark.map { "　已读 \($0.pct ?? 0)%" } ?? ""))
+                    HStack(spacing: 8) {
+                        if let author = book.a, !author.isEmpty { Text(author) }
+                        if let pct = mark?.pct {
+                            Text(pct >= 100 ? "已读完" : "已读 \(pct)%")
+                                .monospacedDigit().fixedSize().foregroundStyle(Glacier.action)
+                        }
+                    }
                         .font(.caption).foregroundStyle(Glacier.detail).lineLimit(1)
                     HStack(spacing: 6) {
                         Text(mark == nil ? "开始阅读" : "接着读").font(.system(size: 14, weight: .semibold))
@@ -79,7 +94,7 @@ private struct Recommendation: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 CoverImage(book: book).frame(width: 86).rotationEffect(.degrees(5)).padding(.trailing, 7)
                     .shadow(color: .black.opacity(0.20), radius: 9, y: 6)
-            }.padding(.horizontal, 21).frame(minHeight: 171)
+            }.padding(.horizontal, 18).padding(.vertical, 16).frame(minHeight: 171)
             .background {
                 ZStack {
                     Color.white
@@ -142,14 +157,14 @@ private struct TopicShelf: View {
                         } label: {
                             Capsule().fill(active ? Glacier.action : Glacier.detail.opacity(0.28))
                                 .frame(width: active ? 14 : 5, height: 5)
-                                .frame(width: 24, height: 32)
+                                .frame(maxWidth: 44).frame(height: 44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.glacier)
                         .accessibilityLabel("切换到书单，" + topic.title)
                         .accessibilityAddTraits(active ? .isSelected : [])
                     }
-                }.padding(.vertical, -12)
+                }.padding(.top, -12).padding(.bottom, -12)
             }
             .padding(.horizontal, -18)
         }
@@ -286,7 +301,7 @@ struct BookRow: View {
     private var row: some View {
         HStack(alignment: .top, spacing: 11) {
             if let order {
-                Text("\(order)").font(.system(size: 19, weight: .bold, design: .serif)).italic()
+                Text("\(order)").font(.system(size: 19, weight: .bold, design: .serif)).italic().monospacedDigit().frame(minWidth: 32)
                     .foregroundStyle(order <= 3 ? Glacier.action : Glacier.muted).padding(.top, 18)
             }
             CoverImage(book: book).frame(width: 62)
@@ -294,7 +309,7 @@ struct BookRow: View {
                 Text(book.t).font(.system(size: 16, weight: .semibold)).lineLimit(2).foregroundStyle(Glacier.title)
                 Text([book.a, book.sub].compactMap { $0 }.joined(separator: "　·　")).font(.caption).lineLimit(1)
                 if let progress {
-                    Text("已读 \(progress)%").font(.caption.monospacedDigit()).foregroundStyle(Glacier.action)
+                    Text(progress >= 100 ? "已读完" : "已读 \(progress)%").font(.caption.monospacedDigit()).foregroundStyle(Glacier.action)
                 } else {
                     if let summary = note ?? book.summary {
                         Text(summary).font(.system(size: 13)).lineSpacing(3).lineLimit(2)
@@ -311,12 +326,20 @@ struct Tags: View {
     let book: Book
     var body: some View {
         if let tags = book.tags, !tags.isEmpty {
-            HStack(spacing: 5) {
-                ForEach(Array(tags.prefix(3)), id: \.self) { tag in
-                    Text(tag).lineLimit(1).font(.system(size: 11))
-                        .foregroundStyle(Glacier.detail).padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(Color(rgb: 0xE9F2FC), in: Capsule())
-                }
+            ViewThatFits(in: .horizontal) {
+                pills(tags.prefix(3))
+                pills(tags.prefix(2))
+                pills(tags.prefix(1))
+            }
+        }
+    }
+
+    private func pills(_ tags: ArraySlice<String>) -> some View {
+        HStack(spacing: 5) {
+            ForEach(tags, id: \.self) { tag in
+                Text(tag).lineLimit(1).font(.system(size: 11))
+                    .foregroundStyle(Glacier.detail).padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Color(rgb: 0xE9F2FC), in: Capsule())
             }
         }
     }

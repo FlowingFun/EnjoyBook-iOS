@@ -201,13 +201,13 @@ struct CatalogSearchField: View {
             Glyph("search", 17)
             TextField(prompt, text: $query, prompt: Text(prompt).foregroundColor(Glacier.muted))
                 .focused($editing).onSubmit { editing = false }
-                .font(.system(size: 16)).textFieldStyle(.plain).submitLabel(.search)
+                .font(.system(size: 16)).textFieldStyle(.plain).submitLabel(.search).autocorrectionDisabled().textInputAutocapitalization(.never)
             if !query.isEmpty {
-                Button { query = "" } label: {
+                Button { query = ""; editing = true } label: {
                     Glyph("x", 16).frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.glacier).accessibilityLabel("清空搜索")
             }
-        }.foregroundStyle(Glacier.detail).padding(.horizontal, 16).frame(height: 44).liquid(Capsule())
+        }.foregroundStyle(Glacier.detail).padding(.leading, 16).padding(.trailing, query.isEmpty ? 16 : 4).frame(height: 44).liquid(Capsule())
         .onDisappear { editing = false }
     }
 }
@@ -223,22 +223,24 @@ struct SearchHeader: View {
             HStack(spacing: 10) {
                 Glyph("search", 17).foregroundStyle(Glacier.muted)
                 TextField("搜索", text: query, prompt: Text("搜索书名、作者、标签").foregroundColor(Glacier.muted))
-                    .focused($editing).onSubmit { editing = false }.submitLabel(.search).font(.system(size: 16))
+                    .focused($editing).onSubmit { editing = false }.submitLabel(.search).autocorrectionDisabled().textInputAutocapitalization(.never).font(.system(size: 16))
                 if !query.wrappedValue.isEmpty {
-                    Button { query.wrappedValue = ""; editing = true } label: { Glyph("x", 16).frame(width: 40, height: 44).contentShape(Rectangle()) }.accessibilityLabel("清空")
+                    Button { query.wrappedValue = ""; editing = true } label: { Glyph("x", 16).frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("清空搜索")
                 }
                 if !library && !editing && query.wrappedValue.isEmpty {
                     Divider().frame(height: 16)
                     Button { store.browse() } label: {
                         Text("书库").font(.system(size: 14, weight: .semibold)).foregroundStyle(Glacier.action)
-                            .frame(minWidth: 40, minHeight: 44).contentShape(Rectangle())
+                            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                     }
                 }
             }.padding(.leading, 16).padding(.trailing, 9).frame(height: 44)
                 .liquid(Capsule())
             Button { editing = false; store.showProfile() } label: {
-                if store.account == nil { Glyph("user-round", 21).frame(width: 40, height: 40).icePill(true) }
-                else { ProfileFace(size: 40) }
+                Group {
+                    if store.account == nil { Glyph("user-round", 21).frame(width: 40, height: 40).icePill(true) }
+                    else { ProfileFace(size: 40) }
+                }.frame(width: 44, height: 44).contentShape(Rectangle())
             }.buttonStyle(store.account == nil ? GlacierPressStyle.glacierSurface : .glacier).accessibilityLabel(store.account == nil ? "登录" : "我")
         }.buttonStyle(.glacier).padding(.vertical, 8)
             .onDisappear { editing = false }

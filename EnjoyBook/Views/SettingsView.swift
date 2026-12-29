@@ -108,9 +108,10 @@ struct SettingsView: View {
 
     private func metric(_ title: String, _ count: Int) -> some View {
         VStack(spacing: 10) {
-            Text(String(count)).font(.system(size: 23, weight: .bold))
+            Text(String(count)).font(.system(size: 23, weight: .bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
             Text(title).font(.system(size: 13)).foregroundStyle(Glacier.muted)
-        }.frame(maxWidth: .infinity)
+        }.frame(maxWidth: .infinity, minHeight: 52).contentShape(Rectangle())
+            .accessibilityElement(children: .ignore).accessibilityLabel(title).accessibilityValue(String(count))
     }
 }
 
@@ -416,13 +417,16 @@ private struct WeekChart: View {
                 ForEach(labels.indices, id: \.self) { day in
                     let value = seconds[day]
                     VStack(spacing: 8) {
-                        Text(value > 0 ? String(max(1, value / 60)) : "—")
+                        Text(value > 0 ? String(max(1, value / 60)) : "—").monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
                         Capsule().fill(Glacier.track).frame(width: 16, height: 68)
                             .overlay(alignment: .bottom) {
                                 Capsule().fill(Glacier.progress).frame(width: 16, height: value > 0 ? max(4, 68 * CGFloat(value) / CGFloat(peak)) : 0)
                             }
                         Text(labels[day])
                     }.font(.system(size: 12)).foregroundStyle(Glacier.detail).frame(maxWidth: .infinity)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(labels[day])
+                        .accessibilityValue("\(value / 60) 分 \(value % 60) 秒")
                 }
             }
         }.padding(18).liquid(RoundedRectangle(cornerRadius: 20))
