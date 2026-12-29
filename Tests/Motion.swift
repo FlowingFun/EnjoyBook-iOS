@@ -76,7 +76,7 @@ enum CoverFixture {
 
     private func libraryScroll() -> UIScrollView? {
         func find(_ view: UIView) -> UIScrollView? {
-            if let scroll = view as? UIScrollView, scroll.contentSize.height > 4000 && scroll.bounds.height > 240 {
+            if let scroll = view as? UIScrollView, scroll.contentSize.height > 12000 && scroll.bounds.height > 240 {
                 return scroll
             }
             for child in view.subviews {
@@ -92,10 +92,17 @@ enum CoverFixture {
 
     private func exercise() async {
         let probe = FrameProbe.shared
-        for tab in [0, 1, 2, 3, 0] {
+        await probe.begin()
+        // Capture cold construction separately from the first interactive switch.
+        try? await Task.sleep(for: .milliseconds(1100))
+        probe.end("startup")
+        await probe.begin()
+        for tab in [1, 2, 3, 0] {
             store.select(tab)
             try? await Task.sleep(for: .milliseconds(620))
+            precondition(store.tab == tab)
         }
+        probe.end("firstTabs")
         await probe.begin()
         for tab in [1, 2, 3, 0, 2, 1, 3, 1, 0, 2, 3, 1] {
             store.select(tab)
