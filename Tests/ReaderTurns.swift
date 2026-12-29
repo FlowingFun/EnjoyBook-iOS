@@ -14,11 +14,10 @@ extension ReaderView {
         while size.width < 60 || size.height < 60 {
             do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
         }
-        if ProcessInfo.processInfo.environment["INK_TURNS"] == "1" {
-            theme = 4
-            try? await Task.sleep(for: .milliseconds(100))
-            precondition(paper.eink)
-        }
+        let ink = ProcessInfo.processInfo.environment["INK_TURNS"] == "1"
+        theme = ink ? 4 : 0
+        try? await Task.sleep(for: .milliseconds(100))
+        precondition(paper.eink == ink)
         toc = (0..<2).map { ChapterInfo(heading: "清晨", label: "清晨", offset: $0 * 2000, n: 2000, toc: nil, bodyStart: nil) }
         let first = try! await prepare(0, metrics)
         let last = first.pages.ranges.count - 1

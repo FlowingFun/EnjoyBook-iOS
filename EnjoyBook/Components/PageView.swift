@@ -489,19 +489,21 @@ private struct PageMotion: View {
                     .padding(.horizontal, 8).allowsHitTesting(false)
             }
         }
-        .simultaneousGesture(DragGesture(minimumDistance: 12)
+        .simultaneousGesture(DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .updating($stroke) { value, state, _ in
                 if state.origin == nil { state.origin = current }
                 if !paper.eink && !reduceMotion && !selecting && state.origin == current {
                     state.translation = abs(value.translation.width) > abs(value.translation.height) ? value.translation.width : 0
                 }
             }
+            .onChanged { _ in capture.pageDragged = true }
             .onEnded { value in
                 // If a pending chapter arrived under the finger, this gesture
                 // belongs to the outgoing page. Never advance the new one too.
                 guard !selecting, stroke.origin == nil || stroke.origin == current,
                       let delta = PageTurnGesture.direction(width: width, translation: value.translation,
-                                                            predictedX: value.predictedEndTranslation.width) else { return }
+                                                            predictedX: value.predictedEndTranslation.width,
+                                                            velocityX: value.velocity.width) else { return }
                 turn(delta)
             })
         .animation(paper.eink || reduceMotion ? nil : .easeOut(duration: 0.22), value: current)
@@ -543,6 +545,9 @@ struct ReaderLinks {
 }
 
 @MainActor final class ScrollCapture {
+    // The tap recognizer lives inside TextKit, but the surrounding spread
+    // handles drags. Reset per touch, never on a timer or animation end.
+    var pageDragged = false
     weak var coordinator: PageView.Coordinator?
     weak var selectionOwner: PageView.Coordinator?
     @discardableResult func dismissSelection() -> Bool {
@@ -610,6 +615,7 @@ struct PageView: UIViewRepresentable {
         weak var view: UITextView?
         var lastText: NSAttributedString?
         private weak var tappedText: NSAttributedString?
+        private var touchOrigin = CGPoint.zero
         var parent: PageView
         var sections: [Section] = []
         var painted: [(NSRange, Mark)] = []
@@ -776,6 +782,8 @@ struct PageView: UIViewRepresentable {
             // UIKit may collapse the selection before delivering the reader tap.
             if recognizer is UITapGestureRecognizer {
                 tappedText = lastText
+                touchOrigin = touch.location(in: nil)
+                parent.links.capture.pageDragged = false
                 startedWithSelection = selectionActive || (view?.selectedRange.length ?? 0) > 0
             }
             return true
@@ -799,8 +807,15 @@ struct PageView: UIViewRepresentable {
             if expanded { restorePage() }
             else if parent.scroll { render(tv) }
         }
+        private func moved(_ gesture: UIGestureRecognizer) -> Bool {
+            let point = gesture.location(in: nil)
+            return hypot(point.x - touchOrigin.x, point.y - touchOrigin.y) >= 10
+        }
         @objc func tap(_ gesture: UITapGestureRecognizer) {
-            guard let tv = view, parent.scroll || tappedText === lastText else { return }
+            guard let tv = view else { return }
+            if !parent.scroll {
+                guard tappedText === lastText, !parent.links.capture.pageDragged, !moved(gesture) else { return }
+            }
             handleTap(at: gesture.location(in: tv))
         }
         func handleTap(at point: CGPoint) {
@@ -852,6 +867,9 @@ struct PageView: UIViewRepresentable {
         @objc func track(_ gesture: UILongPressGestureRecognizer) {
             guard let tv = view else { return }
             if gesture.state == .began { ignoreTap = tv.selectedRange.length > 0 || tv.isDecelerating }
+            if !parent.scroll && gesture.state == .changed && moved(gesture) {
+                parent.links.capture.pageDragged = true
+            }
             guard gesture.state == .changed, !parent.scroll, tv.selectedRange.length > 0 else {
                 stopEdge()
                 return

@@ -7,10 +7,23 @@ ruby -rxcodeproj -e 'puts Xcodeproj::VERSION' || gem install xcodeproj --no-docu
 cp "$src/Tests/TurnGestures.swift" TurnGestures.swift
 python3 - <<'PY'
 from pathlib import Path
+# Keep recent callback origins in the accessibility hierarchy on test failure.
+p=Path('EnjoyBook/Components/PageView.swift')
+s=p.read_text().replace('guard !selecting, stroke.origin == nil',r'''TurnTrace.add("drag \(Int(value.translation.width))/\(Int(width))")
+                guard !selecting, stroke.origin == nil''')
+s=s.replace('parent.turn(delta)',r'TurnTrace.add("tap \(delta)"); parent.turn(delta)')
+s=s.replace('turn(delta)\n            })', 'TurnTrace.add("swipe"); turn(delta)\n            })')
+p.write_text(s+'''
+@MainActor enum TurnTrace {
+    static var events = [String]()
+    static func add(_ event: String) { events.append(event) }
+}
+''')
 p=Path('EnjoyBook/Views/ReaderView.swift')
 s=p.read_text()
 pos=s.index('            Spacer()',s.index('private var pageFooter:'))
-s=s[:pos]+r'''            .accessibilityIdentifier("leaf-\(ch == 0 ? page + 1 - pages.ranges.count : page + 1)")
+s=s[:pos]+r'''            .accessibilityValue(TurnTrace.events.suffix(8).joined(separator: ", "))
+            .accessibilityIdentifier("leaf-\(ch == 0 ? page + 1 - pages.ranges.count : page + 1)")
 ''' + '\n'+s[pos:]
 p.write_text(s)
 PY
