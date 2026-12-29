@@ -78,12 +78,22 @@ for round in base1 candidate1 candidate2 base2 base3 candidate3; do
     xcrun simctl uninstall "$udid" app.enjoybook.motion 2>/dev/null || true
     xcrun simctl install "$udid" "$out/$version/DerivedData/Build/Products/Release-iphonesimulator/EnjoyBook.app"
     container=$(xcrun simctl get_app_container "$udid" app.enjoybook.motion data)
-    xcrun simctl launch "$udid" app.enjoybook.motion
+    # FrontBoard registration can trail successful simctl installation.
+    for delay in 1 2 3 4; do
+        sleep "$delay"
+        if xcrun simctl launch "$udid" app.enjoybook.motion; then break; fi
+        if test "$delay" = 4; then exit 1; fi
+    done
     for attempt in {1..72}; do
         if test -f "$container/Documents/motion.json"; then break; fi
         sleep 1
     done
     cp "$container/Documents/motion.json" "$out/$round.json"
+    python3 - "$out/$round.json" <<'PY'
+import json, sys
+r=json.load(open(sys.argv[1]))
+print('round',sys.argv[1].split('/')[-1],{k:[len(v),sum(x>25 for x in v),round(max(v),2)] for k,v in r.items()})
+PY
     xcrun simctl terminate "$udid" app.enjoybook.motion
 done
 python3 - "$out" <<'PY'
