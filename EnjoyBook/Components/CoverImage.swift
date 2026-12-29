@@ -36,8 +36,12 @@ struct BookGrid: View {
     var compact = false
     var selection: Binding<Set<String>>?
     private var columns: [GridItem] {
+        // Home previews request four titles. An adaptive grid would leave holes on iPad.
+        if compact {
+            return Array(repeating: GridItem(.flexible(), spacing: width == .regular ? 16 : 10, alignment: .top), count: 4)
+        }
         if width == .regular { return [GridItem(.adaptive(minimum: 108, maximum: 150), spacing: 16, alignment: .top)] }
-        return Array(repeating: GridItem(.flexible(), spacing: compact ? 10 : 14, alignment: .top), count: compact ? 4 : 3)
+        return Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: 3)
     }
     var body: some View {
         LazyVGrid(columns: columns, spacing: 21) {

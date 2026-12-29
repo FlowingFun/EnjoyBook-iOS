@@ -9,7 +9,7 @@ struct HomeView: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            SearchHeader().padding(.horizontal, 18)
+            SearchHeader().padding(.horizontal, 18).frame(maxWidth: 820)
             ScrollViewReader { proxy in
                 ScrollView {
                     if store.query.isEmpty {
@@ -39,8 +39,9 @@ struct HomeView: View {
                             Text("最近上架").font(.system(size: 19, weight: .bold))
                             BookGrid(books: Array(store.catalog.latest.prefix(12)))
                         }.buttonStyle(.glacier).padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 20)
+                            .frame(maxWidth: 820)
                     } else {
-                        SearchResults().padding(.horizontal, 18).id("results")
+                        SearchResults().padding(.horizontal, 18).frame(maxWidth: 820).id("results")
                     }
                 }
                 .scrollDismissesKeyboard(.immediately)
