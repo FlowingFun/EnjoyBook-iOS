@@ -53,7 +53,9 @@ struct LibraryView: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         Color.clear.frame(height: 8).id("start")
-                        if books.isEmpty {
+                        if !store.libraryQuery.isEmpty {
+                            SearchResults(library: true, filtered: books)
+                        } else if books.isEmpty {
                             ContentUnavailableView {
                                 Label("没有匹配的图书", image: "eb-search")
                             } actions: {
@@ -340,29 +342,159 @@ struct NotesView: View {
     }
 }
 
+
+private struct QueryKey: EnvironmentKey { static let defaultValue = "" }
+extension EnvironmentValues {
+    var bookQuery: String {
+        get { self[QueryKey.self] }
+        set { self[QueryKey.self] = newValue }
+    }
+}
+struct HighlightedTitle: View {
+    @Environment(\.bookQuery) private var query
+    let title: String
+    var body: some View {
+        var text = AttributedString(title)
+        if !query.isEmpty, let span = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) {
+            text[span].foregroundColor = Glacier.action
+        }
+        return Text(text)
+    }
+}
+
+struct CreditLinks: View {
+    let book: Book
+    var expanded = false
+    @ViewBuilder private func links(_ names: [String]) -> some View {
+        ForEach(names, id: \.self) { name in
+            NavigationLink { WriterPage(name: name) } label: {
+                HighlightedTitle(title: name).lineLimit(expanded ? 2 : 1)
+                    .frame(minHeight: expanded ? 40 : 30).contentShape(Rectangle())
+            }.buttonStyle(.glacier).accessibilityLabel("查看\(name)的作品")
+        }
+    }
+    var body: some View {
+        let names = book.credits
+        if names.isEmpty { Text(book.a ?? book.sub ?? "佚名").lineLimit(1) }
+        else if expanded { VStack(spacing: 0) { links(names) }.foregroundStyle(Glacier.action) }
+        else { HStack(spacing: 6) { links(names) }.foregroundStyle(Glacier.detail) }
+    }
+}
+
+private struct WriterCard: View {
+    @Environment(AccountStore.self) private var store
+    let name: String
+    var body: some View {
+        let works = store.catalog.byAuthor[name] ?? []
+        NavigationLink { WriterPage(name: name) } label: {
+            HStack(spacing: 12) {
+                if let book = works.first { CoverImage(book: book).frame(width: 42) }
+                VStack(alignment: .leading, spacing: 5) {
+                    HighlightedTitle(title: name).font(.headline).foregroundStyle(Glacier.title)
+                    Text(works.prefix(3).map(\.t).joined(separator: " · ")).lineLimit(1)
+                        .font(.caption).foregroundStyle(Glacier.detail)
+                }
+                Spacer(minLength: 0)
+                Text("\(works.count) 部").font(.caption).foregroundStyle(Glacier.action)
+                Glyph("chevron-right", 14)
+            }.padding(12).background(.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
+        }.buttonStyle(.glacierCard)
+    }
+}
+
+struct WriterPage: View {
+    @Environment(AccountStore.self) private var store
+    let name: String
+    @State private var filter = "全部"
+    private func related(_ books: [Book]) -> [String] {
+        guard let first = books.first else { return [] }
+        var names = Set([name])
+        var result = [String]()
+        for book in books + (store.catalog.byCategory[first.cat ?? ""] ?? []) {
+            for person in book.credits where names.insert(person).inserted {
+                result.append(person)
+                if result.count == 3 { return result }
+            }
+        }
+        return result
+    }
+    var body: some View {
+        let books = store.catalog.byAuthor[name] ?? []
+        let filtered = books.filter { book in
+            let pct = store.browsing.pos[book.i]?.pct
+            return filter == "全部" || (filter == "未读" && pct == nil) ||
+                (filter == "在读" && pct != nil && (pct ?? 0) < 100) ||
+                (filter == "已读" && (pct ?? 0) >= 100)
+        }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 16) {
+                Text("\(books.count) 部作品").foregroundStyle(Glacier.detail)
+                if let bio = books.compactMap(\.authorBio).first {
+                    Text(bio).font(.subheadline).lineSpacing(5).foregroundStyle(Glacier.detail)
+                }
+                if books.count > 3 && filter == "全部" {
+                    Text("代表作品").font(.headline)
+                    HStack(alignment: .top, spacing: 16) {
+                        ForEach(books.prefix(3)) { book in
+                            NavigationLink { BookDetail(book: book) } label: {
+                                VStack { CoverImage(book: book); Text(book.t).font(.caption).lineLimit(1) }
+                            }.buttonStyle(.glacierCard)
+                        }
+                    }
+                }
+                Picker("阅读状态", selection: $filter) {
+                    ForEach(["全部","未读","在读","已读"], id: \.self) { Text($0) }
+                }.pickerStyle(.segmented)
+                if filtered.isEmpty { Text("暂无符合条件的作品").foregroundStyle(Glacier.detail).padding(.vertical) }
+                ForEach(filtered) { book in BookRow(book: book) }
+                if books.count > 0 {
+                    Text("相关作者").font(.headline)
+                    ForEach(related(books), id: \.self) { WriterCard(name: $0) }
+                }
+            }.padding(18).frame(maxWidth: 760)
+        }.foregroundStyle(Glacier.title).background(Glacier.background.ignoresSafeArea())
+        .navigationTitle(name).navigationBarTitleDisplayMode(.inline).environment(\.bookQuery, "")
+    }
+}
+
 struct SearchResults: View {
     @Environment(AccountStore.self) private var store
+    var library = false
+    var filtered: [Book]? = nil
+    @State private var scope = "全部"
     var body: some View {
-        let books = store.catalog.search(store.query)
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 7) {
-                Text("搜索结果").font(.system(size: 20, weight: .bold)).foregroundStyle(Glacier.title)
-                Text(String(books.count)).monospacedDigit().foregroundStyle(Glacier.detail)
-                Spacer()
-                Button { store.browse(search: store.query) } label: {
-                    HStack(spacing: 5) { Glyph("sliders-horizontal", 16); Text("在书库筛选") }
-                        .foregroundStyle(Glacier.action).frame(minHeight: 44).contentShape(Rectangle())
+        let q = library ? store.libraryQuery : store.query
+        let books = filtered ?? store.catalog.search(q)
+        let people = store.catalog.searchPeople(q, books: books)
+        let showBooks = scope != "作者" && !books.isEmpty
+        let showPeople = scope != "图书" && !people.isEmpty
+        LazyVStack(alignment: .leading, spacing: 12) {
+            Picker("搜索范围", selection: $scope) {
+                ForEach(["全部","图书","作者"], id: \.self) { Text($0) }
+            }.pickerStyle(.segmented)
+            if showPeople {
+                HStack {
+                    Text("作者 · \(people.count)").font(.headline)
+                    Spacer()
+                    if people.count > 3 && scope == "全部" {
+                        Button("全部作者") { scope = "作者" }.buttonStyle(.glacier)
+                    }
                 }
-            }.font(.system(size: 14, weight: .medium)).buttonStyle(.glacier)
-            if books.isEmpty {
-                ContentUnavailableView {
-                    Label("没有匹配的图书", image: "eb-search")
-                } description: { Text("试试更短的书名、作者或标签。") }
-                actions: {
-                    Button { store.query = "" } label: { Text("清空搜索").padding(12).icePill(true).contentShape(Capsule()) }
-                        .buttonStyle(.glacierSurface)
+                ForEach(people.prefix(scope == "全部" ? 3 : people.count), id: \.self) { WriterCard(name: $0) }
+            }
+            if showBooks {
+                HStack {
+                    Text("图书 · \(books.count)").font(.headline)
+                    Spacer()
+                    if !library {
+                        Button("在书库筛选") { store.browse(search: q) }.buttonStyle(.glacier)
+                    }
                 }
-            } else { BookGrid(books: books) }
-        }.padding(.bottom, 20)
+                BookGrid(books: books)
+            }
+            if !showPeople && !showBooks {
+                ContentUnavailableView("没有匹配的结果", systemImage: "magnifyingglass", description: Text("试试其他书名、作者或标签"))
+            }
+        }.foregroundStyle(Glacier.title).environment(\.bookQuery, q).padding(.bottom, 20)
     }
 }

@@ -301,7 +301,7 @@ struct ReaderView: View {
         var returning = false
     }
     private enum Panel: Int, Identifiable {
-        case contents, note, settings, colors, jump, notes, search, share
+        case contents, note, settings, colors, jump, notes, search, share, info
         var id: Int { rawValue }
     }
     private var book: Book { reading.book }
@@ -392,6 +392,7 @@ struct ReaderView: View {
                 case .colors: colors
                 case .jump: jump
                 case .notes: notes
+                case .info: BookDetail(book: book)
                 case .search: searchPanel
                 case .share: ExcerptPanel(title: book.t, chapter: selectedHeading, excerpt: selectedExcerpt)
                 }
@@ -617,6 +618,7 @@ struct ReaderView: View {
                 ShareLink(item: book.t) { Glyph("share-2", 23).frame(width: 46, height: 44) }.accessibilityLabel("分享书名")
             }
             Menu {
+                Button { sheet = .info } label: { Label("图书详情", systemImage: "info.circle") }
                 if compact { ShareLink(item: book.t) { Label("分享书名", image: "eb-share-2") } }
                 Button { sheet = .note } label: { Label("写笔记", image: "eb-square-pen") }.disabled(loading || failure != nil)
                 if !book.isAlbum {

@@ -200,7 +200,7 @@ struct CatalogSearchField: View {
         HStack {
             Glyph("search", 17)
             TextField(prompt, text: $query, prompt: Text(prompt).foregroundColor(Glacier.muted))
-                .focused($editing).onSubmit { editing = false }
+                .focused($editing).onSubmit { remember(query.wrappedValue); editing = false }
                 .font(.system(size: 16)).textFieldStyle(.plain).submitLabel(.search).autocorrectionDisabled().textInputAutocapitalization(.never)
             if !query.isEmpty {
                 Button { query = ""; editing = true } label: {
@@ -214,16 +214,18 @@ struct CatalogSearchField: View {
 
 struct SearchHeader: View {
     @Environment(AccountStore.self) private var store
+    @AppStorage("catalog.recent") private var recent = ""
     var library = false
     @FocusState private var editing: Bool
     var body: some View {
         @Bindable var model = store
         let query = library ? $model.libraryQuery : $model.query
+        VStack(spacing: 0) {
         HStack(spacing: 12) {
             HStack(spacing: 10) {
                 Glyph("search", 17).foregroundStyle(Glacier.muted)
                 TextField("搜索", text: query, prompt: Text("搜索书名、作者、标签").foregroundColor(Glacier.muted))
-                    .focused($editing).onSubmit { editing = false }.submitLabel(.search).autocorrectionDisabled().textInputAutocapitalization(.never).font(.system(size: 16))
+                    .focused($editing).onSubmit { remember(query.wrappedValue); editing = false }.submitLabel(.search).autocorrectionDisabled().textInputAutocapitalization(.never).font(.system(size: 16))
                 if !query.wrappedValue.isEmpty {
                     Button { query.wrappedValue = ""; editing = true } label: { Glyph("x", 16).frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("清空搜索")
                 }
@@ -244,6 +246,32 @@ struct SearchHeader: View {
             }.buttonStyle(store.account == nil ? GlacierPressStyle.glacierSurface : .glacier).accessibilityLabel(store.account == nil ? "登录" : "我")
         }.buttonStyle(.glacier).padding(.vertical, 8)
             .onDisappear { editing = false }
+        if editing && query.wrappedValue.isEmpty && !recent.isEmpty {
+            HStack {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(recent.components(separatedBy: "\n"), id: \.self) { term in
+                            Button { query.wrappedValue = term; editing = false } label: {
+                                Text(term).font(.caption).padding(10).icePill(false)
+                            }.buttonStyle(.glacier)
+                        }
+                    }
+                }
+                Button { recent = "" } label: { Glyph("x", 15).frame(width: 44, height: 44) }.accessibilityLabel("清空搜索历史")
+            }
+        }
+        }
+        .task(id: query.wrappedValue) {
+            let term = query.wrappedValue
+            try? await Task.sleep(for: .milliseconds(900))
+            if !Task.isCancelled { remember(term) }
+        }
+    }
+    private func remember(_ input: String) {
+        let term = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty, term.count < 80 else { return }
+        let old = recent.components(separatedBy: "\n").filter { !$0.isEmpty && $0 != term }
+        recent = ([term] + old.prefix(7)).joined(separator: "\n")
     }
 }
 

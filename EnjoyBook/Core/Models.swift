@@ -28,18 +28,21 @@ struct Catalog: Decodable, Sendable {
         self.collections = collections
         byID = Dictionary(books.map { ($0.i, $0) }, uniquingKeysWith: { first, _ in first })
         byCategory = Dictionary(grouping: books, by: { $0.cat ?? "" })
-        let groups = Dictionary(grouping: books, by: { $0.a ?? "未知作者" })
+        var groups = [String: [Book]]()
+        for book in books {
+            for person in book.credits { groups[person, default: []].append(book) }
+        }
         byAuthor = groups
         authors = groups.keys.sorted {
             let lhs = groups[$0]?.count ?? 0, rhs = groups[$1]?.count ?? 0
             return lhs == rhs ? $0 < $1 : lhs > rhs
         }
         authorFields = groups.mapValues { list in
-            Self.normalize(([list.first?.a ?? "未知作者"] + list.map(\.t)).joined(separator: "\n"))
+            Self.normalize(list.map { $0.t + " " + ($0.aliases ?? []).joined(separator: " ") }.joined(separator: "\n"))
         }
         fields = books.map { book in
             let parts = [book.t, book.a, book.sub, book.edition].compactMap { $0 } + (book.tags ?? [])
-            return Self.normalize(parts.joined(separator: " "))
+            return Self.normalize((parts + book.credits + (book.aliases ?? [])).joined(separator: "\n"))
         }
         // Index single characters and adjacent pairs once, preserving stable catalog order.
         var postings: [UInt64: [Int]] = [:]
@@ -75,7 +78,7 @@ struct Catalog: Decodable, Sendable {
     }
 
     private static func normalize(_ input: String) -> String {
-        input.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
+        input.filter { !" ·•・.".contains($0) }.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
     }
 
     func search(_ query: String, sort: String? = nil) -> [Book] {
@@ -86,6 +89,7 @@ struct Catalog: Decodable, Sendable {
         case "最新上架": ordered = latest
         default: ordered = books
         }
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return ordered }
         var matches: [Int]
         if query.unicodeScalars.allSatisfy(Self.isHan) {
@@ -103,13 +107,30 @@ struct Catalog: Decodable, Sendable {
         return matches.map { books[$0] }
     }
 
+    func searchPeople(_ query: String, books: [Book]) -> [String] {
+        let key = Self.normalize(query)
+        guard !key.isEmpty else { return [] }
+        var exact = [String](), partial = [String](), related = [String]()
+        var seen = Set<String>()
+        for book in books {
+            for name in book.credits where seen.insert(name).inserted {
+                let terms = ([name] + (book.aliases ?? [])).map(Self.normalize)
+                if terms.contains(key) { exact.append(name) }
+                else if terms.contains(where: { $0.contains(key) }) { partial.append(name) }
+                else if Self.normalize(book.t).contains(key) { related.append(name) }
+                else { seen.remove(name) }
+            }
+        }
+        return exact + partial + related
+    }
+
     func matchingAuthors(_ query: String, filter: String) -> [String] {
         let needle = Self.normalize(query)
         guard filter != "全部" || !query.isEmpty else { return authors }
         return authors.filter { name in
             guard let list = byAuthor[name] else { return false }
             let match = filter == "全部" || (filter == "多作名家" && list.count > 1) || list.contains { $0.cat == filter }
-            return match && (needle.isEmpty || authorFields[name]?.contains(needle) == true)
+            return match && (needle.isEmpty || Self.normalize(name).contains(needle) || authorFields[name]?.contains(needle) == true)
         }
     }
 }
@@ -127,6 +148,10 @@ struct CollectionInfo: Decodable, Identifiable {
 
 struct Book: Decodable, Identifiable, Hashable {
     let i, t: String
+    var writers: [String]? = nil
+    var aliases: [String]? = nil
+    var authorBio: String? = nil
+    var credits: [String] { writers ?? (a ?? "").split(separator: "、").map(String.init) }
     let a, cat, sub, summary, edition, lang: String?
     let tags: [String]?
     let rank, pages, added, n, revision, previousPages: Int?

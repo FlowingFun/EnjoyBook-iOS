@@ -161,3 +161,10 @@ for width: CGFloat in [320, 375, 402, 430, 830] {
     }
 }
 print("Page gesture travel, direction, cancellation and flick checks passed")
+
+let peopleCatalog = try decoder.decode(Catalog.self, from: Data(#"""
+{"books":[{"i":"1","t":"海边","a":"甲、乙","writers":["甲","乙"]},{"i":"2","t":"夏天","a":"[英]丙","writers":["丙"],"aliases":["Charlie"]}]}
+"""#.utf8))
+precondition(peopleCatalog.byAuthor["乙"]?.first?.i == "1")
+precondition(peopleCatalog.searchPeople("海边", books: peopleCatalog.search("海边")) == ["甲","乙"])
+precondition(peopleCatalog.searchPeople("charlie", books: peopleCatalog.search("charlie")) == ["丙"])

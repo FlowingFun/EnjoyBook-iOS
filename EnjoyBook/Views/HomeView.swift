@@ -74,26 +74,26 @@ private struct Recommendation: View {
     private var minutes: Int { store.week.reduce(0, +) / 60 }
     var body: some View {
         let mark = store.browsing.pos[book.i]
-        Button { store.open(book) } label: {
+        ZStack {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text((mark == nil ? "今日推荐" : "继续阅读") + "　·　本周 \(minutes) 分钟")
                         .font(.caption).foregroundStyle(Color(rgb: 0x4C5C59))
-                    Text(book.t).font(.system(size: 21, weight: .bold)).lineLimit(2).foregroundStyle(Color(rgb: 0x273C3E))
+                    Button { store.open(book) } label: { Text(book.t).font(.system(size: 21, weight: .bold)).lineLimit(2).foregroundStyle(Color(rgb: 0x273C3E)) }
                     HStack(spacing: 8) {
-                        if let author = book.a, !author.isEmpty { Text(author) }
+                        CreditLinks(book: book)
                         if let pct = mark?.pct {
                             Text(pct >= 100 ? "已读完" : "已读 \(pct)%")
                                 .monospacedDigit().fixedSize().foregroundStyle(Glacier.action)
                         }
                     }
                         .font(.caption).foregroundStyle(Glacier.detail).lineLimit(1)
-                    HStack(spacing: 6) {
+                    Button { store.open(book) } label: { HStack(spacing: 6) {
                         Text(mark == nil ? "开始阅读" : "接着读").font(.system(size: 14, weight: .semibold))
                         Glyph("arrow-right", 15)
-                    }.padding(.horizontal, 15).frame(height: 36).icePill(true).padding(.top, 5)
+                    }.padding(.horizontal, 15).frame(height: 36).icePill(true) }.padding(.top, 5)
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                CoverImage(book: book).frame(width: 86).rotationEffect(.degrees(5)).padding(.trailing, 7)
+                Button { store.open(book) } label: { CoverImage(book: book).frame(width: 86) }.rotationEffect(.degrees(5)).padding(.trailing, 7)
                     .shadow(color: .black.opacity(0.20), radius: 9, y: 6)
             }.padding(.horizontal, 18).padding(.vertical, 16).frame(minHeight: 171)
             .background {
@@ -290,25 +290,16 @@ struct BookRow: View {
     var resume = false
     @Environment(AccountStore.self) private var store
     var body: some View {
-        Group {
-            if resume {
-                Button { store.open(book) } label: { row }
-                    .accessibilityHint("继续阅读")
-            } else {
-                NavigationLink { BookDetail(book: book) } label: { row }
-            }
-        }.buttonStyle(.glacier)
-    }
-    private var row: some View {
         HStack(alignment: .top, spacing: 11) {
-            if let order {
-                Text("\(order)").font(.system(size: 19, weight: .bold, design: .serif)).italic().monospacedDigit().frame(minWidth: 32)
-                    .foregroundStyle(order <= 3 ? Glacier.action : Glacier.muted).padding(.top, 18)
+            openLink {
+                HStack(spacing: 11) {
+                    if let order { Text(String(order)).font(.headline).foregroundStyle(Glacier.action) }
+                    CoverImage(book: book).frame(width: 62)
+                }
             }
-            CoverImage(book: book).frame(width: 62)
             VStack(alignment: .leading, spacing: 6) {
-                Text(book.t).font(.system(size: 16, weight: .semibold)).lineLimit(2).foregroundStyle(Glacier.title)
-                Text([book.a, book.sub].compactMap { $0 }.joined(separator: "　·　")).font(.caption).lineLimit(1)
+                openLink { Text(book.t).font(.system(size: 16, weight: .semibold)).lineLimit(2).foregroundStyle(Glacier.title).frame(maxWidth: .infinity, alignment: .leading) }
+                HStack { CreditLinks(book: book); if let sub = book.sub { Text(sub).lineLimit(1) } }.font(.caption)
                 if let progress {
                     Text(progress >= 100 ? "已读完" : "已读 \(progress)%").font(.caption.monospacedDigit()).foregroundStyle(Glacier.action)
                 } else {
@@ -318,8 +309,12 @@ struct BookRow: View {
                     Tags(book: book)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            Glyph(resume ? "book-open" : "chevron-right", resume ? 17 : 14).padding(.top, 4)
+            openLink { Glyph(resume ? "book-open" : "chevron-right", resume ? 17 : 14).frame(width: 30, height: 44) }
         }.foregroundStyle(Glacier.detail).padding(.vertical, 15).contentShape(Rectangle())
+    }
+    @ViewBuilder private func openLink<Label: View>(@ViewBuilder label: () -> Label) -> some View {
+        if resume { Button { store.open(book) } label: { label() }.buttonStyle(.glacier) }
+        else { NavigationLink { BookDetail(book: book) } label: { label() }.buttonStyle(.glacier) }
     }
 }
 
@@ -394,11 +389,7 @@ struct AuthorsView: View {
                 ForEach(names, id: \.self) { author in
                     if let books = all[author], let first = books.first {
                         NavigationLink {
-                            ScrollView {
-                                LazyVStack(spacing: 0) {
-                                    ForEach(books) { book in BookRow(book: book); Divider() }
-                                }.padding(.horizontal, 18).frame(maxWidth: 760)
-                            }.background(Glacier.background.ignoresSafeArea()).navigationTitle(author)
+                            WriterPage(name: author)
                         } label: {
                             HStack(spacing: 14) {
                                 CoverImage(book: first).frame(width: 45)

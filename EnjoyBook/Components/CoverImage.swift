@@ -71,9 +71,7 @@ private struct BookCell: View {
                 BookTile(book: book, chosen: chosen, pct: progress).equatable()
             }.buttonStyle(.glacierCard).accessibilityAddTraits(chosen ? .isSelected : [])
         } else {
-            NavigationLink { BookDetail(book: book) } label: {
-                BookTile(book: book, chosen: nil, pct: progress).equatable()
-            }.buttonStyle(.glacierCard)
+            BookTile(book: book, chosen: nil, pct: progress).equatable()
             .contextMenu {
                 Button(store.browsing.pos[book.i] == nil ? "开始阅读" : "继续阅读") { store.open(book) }
                 ShelfButton(book: book)
@@ -87,7 +85,7 @@ private struct BookTile: View, Equatable {
     let chosen: Bool?
     let pct: Int?
 
-    var body: some View {
+    private var face: some View {
         VStack(alignment: .leading, spacing: 4) {
             CoverImage(book: book)
                 .overlay {
@@ -105,10 +103,18 @@ private struct BookTile: View, Equatable {
                     }
                 }
                 .padding(.bottom, 4)
-            Text(book.t).font(.system(size: 14, weight: .semibold))
+            HighlightedTitle(title: book.t).font(.system(size: 14, weight: .semibold))
                 .lineLimit(2).fixedSize(horizontal: false, vertical: true).foregroundStyle(Glacier.ink)
+        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            if chosen == nil {
+                NavigationLink { BookDetail(book: book) } label: { face }.buttonStyle(.glacierCard)
+            } else { face }
             HStack(spacing: 3) {
-                Text(book.a ?? book.sub ?? "佚名").lineLimit(1).minimumScaleFactor(0.88).truncationMode(.tail)
+                if chosen == nil { CreditLinks(book: book) } else { Text(book.a ?? "佚名").lineLimit(1).frame(height: 30) }
                 if let pct, pct > 0 {
                     Spacer(minLength: 0)
                     Text(pct >= 100 ? "读完" : "\(pct)%")
@@ -145,8 +151,8 @@ struct BookDetail: View {
                 VStack(spacing: 10) {
                     CoverImage(book: book).frame(width: 136).padding(.vertical, 8)
                     Text(book.t).font(.title2.bold()).foregroundStyle(Glacier.title)
-                    let credit = [book.a, book.edition].compactMap { $0 }.joined(separator: " · ")
-                    if !credit.isEmpty { Text(credit).font(.subheadline).foregroundStyle(Glacier.detail) }
+                    CreditLinks(book: book, expanded: true).font(.subheadline)
+                    if let edition = book.edition { Text(edition).font(.caption).foregroundStyle(Glacier.detail) }
                     Tags(book: book)
                 }.multilineTextAlignment(.center)
                 if let pct = saved?.pct, pct > 0 {
@@ -163,7 +169,7 @@ struct BookDetail: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
                         .background(.white.opacity(0.82), in: RoundedRectangle(cornerRadius: 18))
                 }
-                if let author = book.a {
+                if let author = book.credits.first {
                     let others = (store.catalog.byAuthor[author] ?? []).filter { $0.i != book.i }
                     if !others.isEmpty {
                         Text("同一作者").font(.headline).foregroundStyle(Glacier.title).frame(maxWidth: .infinity, alignment: .leading)
