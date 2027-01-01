@@ -200,7 +200,7 @@ struct CatalogSearchField: View {
         HStack {
             Glyph("search", 17)
             TextField(prompt, text: $query, prompt: Text(prompt).foregroundColor(Glacier.muted))
-                .focused($editing).onSubmit { remember(query.wrappedValue); editing = false }
+                .focused($editing).onSubmit { editing = false }
                 .font(.system(size: 16)).textFieldStyle(.plain).submitLabel(.search).autocorrectionDisabled().textInputAutocapitalization(.never)
             if !query.isEmpty {
                 Button { query = ""; editing = true } label: {
