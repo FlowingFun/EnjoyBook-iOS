@@ -28,7 +28,7 @@ struct MainTabView: View {
                     ContentUnavailableView {
                         Label("连接书库", image: "eb-library")
                     } description: {
-                        Text(store.message ?? "正在连接海盐阅读…")
+                        Text(store.message ?? "正在连接漫读…")
                     } actions: {
                         if !store.usesBundledService { Button("设置服务地址") { store.login = true } }
                         if !store.address.isEmpty { Button("重试") { Task { await store.connect() } } }

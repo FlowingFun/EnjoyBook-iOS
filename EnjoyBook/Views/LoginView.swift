@@ -25,13 +25,13 @@ struct LoginView: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 9) {
                     Image("Brand").resizable().frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 10))
-                    Text("海盐阅读").font(.system(size: 20, weight: .bold)).foregroundStyle(Color(rgb: 0x193651))
+                    Text("漫读").font(.system(size: 20, weight: .bold)).foregroundStyle(Color(rgb: 0x193651))
                     Spacer()
                     SheetCloseButton { dismiss() }
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Text(register ? "创建账号" : "欢迎回来").font(.system(size: 24, weight: .bold))
-                    Text(register ? "凭邀请码加入海盐阅读，开启阅读。" : "登录后同步书架、阅读进度和笔记。")
+                    Text(register ? "凭邀请码加入漫读，开启阅读。" : "登录后同步书架、阅读进度和笔记。")
                         .font(.system(size: 15)).foregroundStyle(Glacier.detail)
                 }.padding(.vertical, 5)
                 if !store.usesBundledService {

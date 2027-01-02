@@ -1407,7 +1407,7 @@ private struct ExcerptPanel: View {
             Divider()
             Text("《" + title + "》").font(.headline).lineLimit(3)
             Text(chapter).font(.subheadline).lineLimit(3).foregroundStyle(Color(rgb: 0x465967))
-            Text("海盐阅读").font(.caption.weight(.medium)).tracking(3).foregroundStyle(Color(rgb: 0x4175A4))
+            Text("漫读").font(.caption.weight(.medium)).tracking(3).foregroundStyle(Color(rgb: 0x4175A4))
         }
         .foregroundStyle(Color(rgb: 0x192A38)).padding(30).frame(width: 340, alignment: .leading)
         .background(LinearGradient(colors: [Color(rgb: 0xE6F4FE), .white, Color(rgb: 0xF6EFE6)], startPoint: .topLeading, endPoint: .bottomTrailing))

@@ -7,10 +7,10 @@ from pathlib import Path
 
 app = Path("EnjoyBook")
 info = plistlib.loads((app / "Info.plist").read_bytes())
-assert info["CFBundleDisplayName"] == "海盐阅读"
+assert info["CFBundleDisplayName"] == info["CFBundleName"] == "漫读"
 launch = app / (info["UILaunchStoryboardName"] + ".storyboard")
 labels = ET.parse(launch).findall(".//label")
-assert [label.attrib["text"] for label in labels] == ["海盐阅读", "让阅读多点滋味"]
+assert [label.attrib["text"] for label in labels] == ["漫读", "漫游书海，自在阅读。"]
 assert float(labels[1].find("fontDescription").attrib["pointSize"]) < 16
 assets = app / "Assets.xcassets"
 icons = {"book-open", "library", "user-round", "layout-grid"}
